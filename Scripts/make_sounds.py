@@ -153,6 +153,32 @@ def main():
     ui_d = 0.1
     save("SW_UIClick", np.sin(2 * np.pi * 900 * t_axis(ui_d)) * env(ui_d, 0.0005, 0.04, 6), 0.4)
 
+    # Foley, in the spirit of sfxr/jsfxr: short envelopes over noise and resonant bodies, several takes of anything
+    # that repeats so it never machine-guns the same sample.
+    for k in range(4):
+        fd = 0.32
+        heel = lowpass(noise(fd), 260 + 60 * k) * env(fd, 0.002, 0.05, 5) * 1.4
+        grit = highpass(lowpass(noise(fd), 4200 - 300 * k), 900) * env(fd, 0.012, 0.07, 5) * (0.5 + 0.1 * k)
+        save("SW_Footstep%d" % (k + 1), heel + grit, 0.55)
+    cd = 0.18
+    click = lambda f: (np.sin(2 * np.pi * f * t_axis(cd)) * env(cd, 0.0005, 0.02, 6) + 0.6 * highpass(noise(cd), 3000) * env(cd, 0, 0.012, 6))
+    save("SW_ReloadOut", np.concatenate([click(1900), pad(click(1300), 0.12), 0.6 * lowpass(noise(0.15), 900) * env(0.15, 0.01, 0.05, 4)]), 0.6)
+    save("SW_ReloadIn", np.concatenate([0.7 * lowpass(noise(0.1), 1200) * env(0.1, 0.005, 0.04, 4), click(1600), pad(click(2400) * 1.2, 0.2)]), 0.7)
+    save("SW_GrenadePin", np.concatenate([click(3200), pad(np.sin(2 * np.pi * 2200 * t_axis(0.25)) * env(0.25, 0.001, 0.15, 5), 0.3)]), 0.5)
+    bd = 0.4
+    clink = sum(np.sin(2 * np.pi * f * t_axis(bd)) * env(bd, 0.0005, 0.12 / (i + 1), 5) for i, f in enumerate((1450, 2930, 4710)))
+    save("SW_GrenadeBounce", clink + 0.4 * highpass(noise(bd), 2500) * env(bd, 0, 0.01, 6), 0.55)
+    td = 0.9
+    thud = lowpass(noise(td), 220) * env(td, 0.002, 0.12, 5) * 1.6
+    servo = sweep(900, 120, td, 2.5) * env(td, 0.05, 0.6, 3) * 0.35
+    save("SW_Takedown", tail(thud + servo, 0.6, 1200, 0.25), 0.8)
+    save("SW_UIHover", np.sin(2 * np.pi * 1400 * t_axis(0.06)) * env(0.06, 0.0005, 0.02, 6), 0.25)
+    ud = 0.22
+    save("SW_UIConfirm", np.concatenate([np.sin(2 * np.pi * 880 * t_axis(0.08)) * env(0.08, 0.001, 0.05, 4),
+                                        np.sin(2 * np.pi * 1320 * t_axis(ud)) * env(ud, 0.001, 0.14, 4)]), 0.4)
+    pd = 0.12
+    save("SW_Pickup", np.concatenate([np.sin(2 * np.pi * f * t_axis(pd)) * env(pd, 0.001, 0.08, 4) for f in (988, 1319, 1976)]), 0.45)
+
     # Loops (seamless: crossfade the end into the start)
     def loop(x, fade=1.0):
         n = int(fade * SR)
@@ -184,6 +210,35 @@ def main():
     tt = t_axis(ed)
     turbine = 0.4 * np.sin(2 * np.pi * (1800 + 30 * np.sin(2 * np.pi * 0.3 * tt)) * tt) + lowpass(noise(ed), 900) * 1.2 + 0.5 * np.sin(2 * np.pi * 70 * tt)
     save("SW_EngineGunship", loop(turbine, 0.5), 0.5)
+
+    # World ambience, one bed per kind of world.
+    sd = 16.0
+    tt = t_axis(sd)
+    surge = 0.5 + 0.5 * np.sin(2 * np.pi * tt / 5.0) ** 2
+    storm = lowpass(noise(sd), 900) * (0.6 + 0.4 * surge) + 0.6 * highpass(lowpass(noise(sd), 6000), 1500) * surge ** 2
+    save("SW_AmbStorm", loop(storm), 0.6)
+    rain = highpass(lowpass(noise(sd), 9000), 2000) * 0.7 + lowpass(noise(sd), 500) * 0.3
+    drops = np.zeros(len(tt))
+    for _ in range(900):
+        p = rng.integers(0, len(tt) - 400)
+        drops[p:p + 400] += highpass(noise(400 / SR), 3000) * env(400 / SR, 0, 0.004, 6) * rng.uniform(0.2, 1.0)
+    save("SW_AmbRain", loop(rain + drops), 0.5)
+    jungle = lowpass(noise(sd), 300) * 0.25
+    insects = np.sin(2 * np.pi * 4300 * tt) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 28 * tt))) * (0.5 + 0.5 * np.sin(2 * np.pi * tt / 3.3)) * 0.06
+    birds = np.zeros(len(tt))
+    for _ in range(26):
+        p = rng.integers(0, len(tt) - SR)
+        f0 = rng.uniform(1800, 3600)
+        call = sweep(f0 * 1.4, f0, 0.25, 4) * env(0.25, 0.01, 0.12, 4) * 0.25
+        for r in range(rng.integers(1, 4)):
+            q = p + r * int(0.3 * SR)
+            birds[q:q + len(call)] += call
+    save("SW_AmbJungle", loop(jungle + insects + tail(birds, 1.2, 3000, 0.5)[:len(tt)]), 0.45)
+    swell = 0.5 + 0.5 * np.sin(2 * np.pi * tt / 8.0)
+    surf = lowpass(noise(sd), 1200) * swell ** 3 * 1.4 + highpass(lowpass(noise(sd), 6000), 2000) * swell ** 6 * 0.6 + lowpass(noise(sd), 250) * 0.3
+    save("SW_AmbSurf", loop(surf), 0.5)
+    hum = sum(np.sin(2 * np.pi * f * tt + k) * (0.5 + 0.5 * np.sin(2 * np.pi * tt / (5 + k))) for k, f in enumerate((220, 277.2, 329.6, 440, 554.4)))
+    save("SW_AmbCrystal", loop(hum * 0.2 + lowpass(noise(sd), 400) * 0.2), 0.35)
 
 
 if __name__ == "__main__":

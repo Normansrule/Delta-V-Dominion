@@ -43,6 +43,7 @@ namespace DVMissionsData	// named: unity builds merge anonymous namespaces
 		{ TEXT("Deep Recon"), TEXT("Silent Eyes"), TEXT("Data Run"), TEXT("Ghost Walk") },
 		{ TEXT("Lifeline"), TEXT("No One Left"), TEXT("Search and Recover"), TEXT("Homeward") },
 		{ TEXT("Tide Breaker"), TEXT("Last Stand"), TEXT("Iron Rain"), TEXT("Meat Grinder") },
+		{ TEXT("Headhunter"), TEXT("Cut the Head"), TEXT("Warden's Fall"), TEXT("Quiet Knife") },
 	};
 
 	const FMapEntry* Find(const FString& Key)
@@ -96,6 +97,7 @@ FString DVMissions::KindName(EDVMissionKind Kind)
 	case EDVMissionKind::Recon: return TEXT("Recon");
 	case EDVMissionKind::Rescue: return TEXT("Rescue");
 	case EDVMissionKind::Purge: return TEXT("Purge");
+	case EDVMissionKind::Hunt: return TEXT("Hunt");
 	default: return TEXT("Operation");
 	}
 }
@@ -120,18 +122,19 @@ FDVMission DVMissions::Make(const FString& MapKey, int32 Index)
 	else
 	{
 		// Every kind appears across a map's run; the order is shuffled per map.
-		static const EDVMissionKind Cycle[] = { EDVMissionKind::Assault, EDVMissionKind::Recon, EDVMissionKind::Sabotage, EDVMissionKind::Rescue, EDVMissionKind::Purge };
-		const int32 Offset = Rng.RandRange(0, 4);
-		M.Kind = Cycle[(M.Index - 1 + Offset) % 5];
+		static const EDVMissionKind Cycle[] = { EDVMissionKind::Assault, EDVMissionKind::Recon, EDVMissionKind::Hunt, EDVMissionKind::Sabotage,
+			EDVMissionKind::Rescue, EDVMissionKind::Purge };
+		const int32 Offset = FRandomStream(int32(GetTypeHash(MapKey))).RandRange(0, 5);	// one shuffle per world, so its run visits every kind
+		M.Kind = Cycle[(M.Index - 1 + Offset) % 6];
 	}
 	// Twists grow with the index: early missions are clean, late ones stack two.
 	const int32 Wanted = M.Index <= 2 ? Rng.RandRange(0, 1) : M.Index <= 6 ? 1 : 2;
-	TArray<int32> Pool = { DVMissionMods::Heavy, DVMissionMods::Blackout, DVMissionMods::Front, DVMissionMods::Lightning };
-	for (int32 i = 0; i < Wanted && Pool.Num() > 0; ++i)
+	// Twists rotate through the run (a per-world start, then one step per mission), so no twist dominates a world.
+	static const int32 Pool[] = { DVMissionMods::Heavy, DVMissionMods::Blackout, DVMissionMods::Front, DVMissionMods::Lightning };
+	const int32 Start = FRandomStream(int32(GetTypeHash(MapKey)) + 17).RandRange(0, 3);
+	for (int32 i = 0; i < Wanted; ++i)
 	{
-		const int32 Pick = Rng.RandRange(0, Pool.Num() - 1);
-		M.Mods |= Pool[Pick];
-		Pool.RemoveAt(Pick);
+		M.Mods |= Pool[(Start + M.Index + i * 2) % 4];
 	}
 	const int32 KindIndex = int32(M.Kind);
 	M.Title = FString::Printf(TEXT("%s %d: %s"), *Op, M.Index + 1, DVMissionsData::Names[KindIndex][Rng.RandRange(0, 3)]);
@@ -142,6 +145,7 @@ FDVMission DVMissions::Make(const FString& MapKey, int32 Index)
 	case EDVMissionKind::Recon: M.Objective = TEXT("Recover all five intel caches. The garrison is optional"); break;
 	case EDVMissionKind::Rescue: M.Objective = TEXT("Find the three stranded survivors and get them out"); break;
 	case EDVMissionKind::Purge: M.Objective = TEXT("Clear the garrison. Reinforcements keep landing"); break;
+	case EDVMissionKind::Hunt: M.Objective = TEXT("Find and kill the warden commanding this garrison"); break;
 	default: break;
 	}
 	M.Twists = DVMissionsData::TwistText(M.Mods);

@@ -47,6 +47,15 @@ ADVGrenade::ADVGrenade()
 	Movement->BounceVelocityStopSimulatingThreshold = 40.f;
 	Movement->ProjectileGravityScale = 1.f;
 	Movement->bAutoActivate = false;
+	Movement->OnProjectileBounce.AddDynamic(this, &ADVGrenade::OnBounce);
+}
+
+void ADVGrenade::OnBounce(const FHitResult& Hit, const FVector& ImpactVelocity)
+{
+	if (ImpactVelocity.Size() > 150.f)
+	{
+		DVSound::At(GetWorld(), TEXT("SW_GrenadeBounce"), Hit.ImpactPoint, FMath::Clamp(ImpactVelocity.Size() / 1200.f, 0.2f, 0.9f), 0, 0.15f);
+	}
 }
 
 void ADVGrenade::BeginPlay()

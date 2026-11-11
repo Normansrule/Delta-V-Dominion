@@ -1505,6 +1505,24 @@ void ADVHUD::DrawPoints(const ADVGameState* GS, float BelowY)
 	{
 		return;
 	}
+	if (const ADVSoldierCharacter* Warden = GS->HuntTarget; Warden && !Warden->IsDead() && PlayerOwner)
+	{
+		// The hunt target: a red diamond and range over its head, through walls (Kestrel's targeting picked it out).
+		FVector2D Screen;
+		const FVector Head = Warden->GetActorLocation() + FVector(0.f, 0.f, 130.f);
+		if (PlayerOwner->ProjectWorldLocationToScreen(Head, Screen, true))
+		{
+			const float D = S(10.f);
+			const FLinearColor Red = DVHudColors::Hostile;
+			DrawLine(Screen.X, Screen.Y - D, Screen.X + D, Screen.Y, Red, S(2.5f));
+			DrawLine(Screen.X + D, Screen.Y, Screen.X, Screen.Y + D, Red, S(2.5f));
+			DrawLine(Screen.X, Screen.Y + D, Screen.X - D, Screen.Y, Red, S(2.5f));
+			DrawLine(Screen.X - D, Screen.Y, Screen.X, Screen.Y - D, Red, S(2.5f));
+			const APawn* Me = PlayerOwner->GetPawn();
+			const int32 Metres = Me ? FMath::RoundToInt(FVector::Dist(Me->GetActorLocation(), Warden->GetActorLocation()) / 100.f) : 0;
+			Text(FString::Printf(TEXT("WARDEN  %dm"), Metres), Screen.X, Screen.Y + S(14.f), Red, GEngine->GetSmallFont(), DVType::Caption, true);
+		}
+	}
 	// One quiet line under the objective: what's still out there, and how many challenges this op holds.
 	FString Line;
 	if (GS->IntelTotal > 0)

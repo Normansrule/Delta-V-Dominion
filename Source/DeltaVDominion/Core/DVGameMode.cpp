@@ -1290,6 +1290,12 @@ void ADVGameMode::NotifySoldierKilled(ADVSoldierCharacter* Victim, ADVSoldierCha
 		return;
 	}
 
+	if (ADVGameState* HuntGS = GetDVGameState(); HuntGS && HuntGS->HuntTarget == Victim && !bMissionEnded)
+	{
+		Radio(TEXT("Gny. Sgt. Halloran"), TEXT("Warden's down! That's the job. Fall back to the Raven."));
+		FTimerHandle Handle;
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &ADVGameMode::EndMission, true), 3.f, false);
+	}
 	if (Victim->IsA<ADVBulwark>() && Victim->TeamId != PlayerTeamId && !bMissionEnded)
 	{
 		if (ADVGameState* GS = GetDVGameState())
@@ -2095,6 +2101,27 @@ void ADVGameMode::ApplyGeneratedMission()
 		WantSurvivors = 3;
 		Radio(TEXT("Capt. Vance (Kestrel)"), TEXT("Three escape pods came down hard out there. Find them. Everyone comes home."), 3.f);
 		break;
+	case EDVMissionKind::Hunt:
+	{
+		// The warden: the hostile deepest in the garrison, tougher than the rest and marked for the squad.
+		bPointsMission = true;
+		FVector Start = FVector(-4300.f, 0.f, 0.f);
+		ADVSoldierCharacter* Best = nullptr;
+		for (TActorIterator<ADVSoldierCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->TeamId != PlayerTeamId && !It->IsDead() && (!Best || FVector::DistSquared2D(It->GetActorLocation(), Start) > FVector::DistSquared2D(Best->GetActorLocation(), Start)))
+			{
+				Best = *It;
+			}
+		}
+		if (Best)
+		{
+			GS->HuntTarget = Best;
+			Best->SetSoldierName(FString::Printf(TEXT("Warden-Prime %03d"), FMath::RandRange(100, 999)));
+		}
+		Radio(TEXT("Capt. Vance (Kestrel)"), TEXT("There's a warden running this garrison. Kill it and the rest lose their minds. It's marked."), 3.f);
+		break;
+	}
 	case EDVMissionKind::Purge:
 		PurgeWaves = 4;
 		Radio(TEXT("Gny. Sgt. Halloran"), TEXT("They'll keep dropping reinforcements until we break them. Dig in, then push."), 3.f);

@@ -9,6 +9,7 @@
 #include "Vehicles/DVVehicleKit.h"
 #include "Core/DVWeather.h"
 #include "Core/DVControls.h"
+#include "Core/DVMissions.h"
 #include "Camera/CameraComponent.h"
 #include "InputKeyEventArgs.h"
 #include "Core/DVInteractable.h"
@@ -277,6 +278,7 @@ bool ADVPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			{
 				if (Row.Key.IsInside(FVector2D(MX, MY)))
 				{
+					DVSound::UI(GetWorld(), TEXT("SW_UIConfirm"), 0.6f);
 					if (Row.Value == -2)
 					{
 						DVControls::ResetAll();
@@ -574,6 +576,18 @@ void ADVPlayerController::DVViewBulwark(float Distance)
 	if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), Eye, (Focus - Eye).Rotation(), Params))
 	{
 		SetViewTarget(Cam);
+	}
+}
+
+void ADVPlayerController::DVListMissions()
+{
+	for (const FString& Map : DVMissions::CampaignMaps())
+	{
+		for (int32 i = 0; i < DVMissions::MissionsPerMap; ++i)
+		{
+			const FDVMission M = DVMissions::Make(Map, i);
+			UE_LOG(LogTemp, Log, TEXT("DVListMissions: %s %d | %s | %s | %s"), *Map, i, *M.Title, *DVMissions::KindName(M.Kind), *M.Twists);
+		}
 	}
 }
 

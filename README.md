@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows%2064--bit-2ea44f?style=for-the-badge"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.37-blue?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.38-blue?style=for-the-badge">
   <img alt="Engine" src="https://img.shields.io/badge/Unreal%20Engine-5.8-black?style=for-the-badge">
 </p>
 
@@ -34,6 +34,19 @@ is designed in but not yet tested over two machines.
   <img src="docs/media/worlds_grid.jpg" width="720" alt="Four of the twenty worlds: a jungle, a glacier, a crystal field and an ocean of islands">
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
+
+### What's new in 0.38
+
+- **Hunt missions**: find and kill the warden running the garrison. It's marked through walls with its range, and when
+  it falls the op is won, whatever else is still standing. Every world's run of generated missions now visits all six
+  kinds (assault, sabotage, recon, rescue, purge, hunt), and the twists rotate so no one twist dominates a world.
+- **A sound pass**: four takes of footsteps for everyone, heard around you; magazine out and in on reloads; the
+  grenade's pin and its clink as it bounces; a heavy thud on takedowns; a chime for anything you pick up; UI sounds;
+  and an ambience bed for each kind of world (insects and birds under the canopy, surf on the water worlds, the
+  crystals' hum, wind elsewhere). Storm fronts swell in as wind or rain and die away after. All sounds are
+  synthesized by `Scripts/make_sounds.py`, so there are no licensing questions.
+
+<p align="center"><img src="docs/media/mission_hunt.jpg" width="720" alt="Red Tide 5: Quiet Knife, a hunt mission with the warden marked at 71 metres"></p>
 
 ### What's new in 0.37
 
@@ -485,7 +498,7 @@ relay mast cut down with its beacon still blinking.
 ### The campaign: 190 missions, in order
 
 Every operation world now carries a run of ten missions: its story operation, then nine generated from templates and
-twists, the same for everyone who plays that world. Templates: **Assault** (clear the garrison), **Sabotage** (clear,
+twists, the same for everyone who plays that world. Templates: **Assault** (clear the garrison), **Hunt** (kill the marked warden), **Sabotage** (clear,
 plant, hold, extract), **Recon** (recover five intel caches; the garrison is optional), **Rescue** (bring three
 survivors home) and **Purge** (clear it while reinforcements keep landing). Twists stack as you go deeper: a reinforced
 garrison, no fire support, weather fronts every minute, or an eight-minute clock. The campaign runs in order: a world's

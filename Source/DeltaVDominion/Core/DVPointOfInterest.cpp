@@ -153,6 +153,7 @@ void ADVPointOfInterest::Tick(float DeltaSeconds)
 void ADVPointOfInterest::Take(ADVSoldierCharacter* By)
 {
 	bTaken = true;
+	DVSound::At(GetWorld(), TEXT("SW_Pickup"), GetActorLocation(), 0.8f);
 	if (Kind == EDVPointKind::Cache && By)
 	{
 		// Full ammo, full health, a plate of armour: what a supply pod gives, from a crate someone left behind.

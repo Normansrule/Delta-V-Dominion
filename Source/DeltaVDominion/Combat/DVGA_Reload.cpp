@@ -1,4 +1,5 @@
 #include "Combat/DVGA_Reload.h"
+#include "Core/DVFx.h"
 #include "Combat/DVWeaponBase.h"
 #include "Combat/DVWeaponData.h"
 #include "Characters/DVSoldierCharacter.h"
@@ -42,6 +43,7 @@ void UDVGA_Reload::ActivateAbility(const FGameplayAbilitySpecHandle Handle, cons
 	if (ADVSoldierCharacter* Soldier = GetSoldier())
 	{
 		Soldier->PlayWeaponMontage(Data->ReloadMontage);
+		DVSound::At(Soldier->GetWorld(), TEXT("SW_ReloadOut"), Soldier->GetActorLocation(), 0.8f);
 	}
 
 	UAbilityTask_WaitDelay* Wait = UAbilityTask_WaitDelay::WaitDelay(this, Data->ReloadTime);
@@ -51,6 +53,10 @@ void UDVGA_Reload::ActivateAbility(const FGameplayAbilitySpecHandle Handle, cons
 
 void UDVGA_Reload::OnReloadFinished()
 {
+	if (ADVSoldierCharacter* Soldier = GetSoldier())
+	{
+		DVSound::At(Soldier->GetWorld(), TEXT("SW_ReloadIn"), Soldier->GetActorLocation(), 0.9f);
+	}
 	if (ADVWeaponBase* Weapon = GetWeapon())
 	{
 		if (Weapon->HasAuthority())

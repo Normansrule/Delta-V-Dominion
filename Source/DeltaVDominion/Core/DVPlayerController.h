@@ -128,6 +128,9 @@ public:
 	/** Tests: "DVGrenadeTest [Delay]" throws a frag along the current view, like pressing the grenade key. */
 	UFUNCTION(Exec)
 	void DVGrenadeTest(float Delay = 0.f);
+	/** Tests: "DVListMissions" logs every mission in the campaign (title, kind, twists). */
+	UFUNCTION(Exec)
+	void DVListMissions();
 
 	/** Console (dev): "DVDebugPawns" logs every pawn's class, location and visibility. */
 	UFUNCTION(Exec)

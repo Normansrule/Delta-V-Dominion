@@ -54,6 +54,7 @@ void ADVGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ADVGameState, JumpTime);
 	DOREPLIFETIME(ADVGameState, ArrivalTime);
 	DOREPLIFETIME(ADVGameState, IntelFound);
+	DOREPLIFETIME(ADVGameState, HuntTarget);
 	DOREPLIFETIME(ADVGameState, IntelTotal);
 	DOREPLIFETIME(ADVGameState, SurvivorsFound);
 	DOREPLIFETIME(ADVGameState, SurvivorsTotal);
@@ -104,7 +105,16 @@ void ADVGameState::BeginPlay()
 	}
 	else if (!Map.Contains(TEXT("Galaxy")))
 	{
-		DVSound::Loop(GetWorld(), nullptr, TEXT("SW_AmbWind"), 0.4f);
+		// A bed for each kind of world: insects and birds under the canopy, surf on the water worlds, the crystals'
+		// hum, and wind everywhere else.
+		const TCHAR* Bed = Map.Contains(TEXT("Jungle")) || Map.Contains(TEXT("Hollyhock")) || Map.Contains(TEXT("Kepler")) ? TEXT("SW_AmbJungle")
+			: Map.Contains(TEXT("Ocean")) || Map.Contains(TEXT("Breakwater")) ? TEXT("SW_AmbSurf")
+			: Map.Contains(TEXT("Crystal")) ? TEXT("SW_AmbCrystal") : TEXT("SW_AmbWind");
+		DVSound::Loop(GetWorld(), nullptr, Bed, 0.4f);
+		if (FCString::Strcmp(Bed, TEXT("SW_AmbWind")) != 0)
+		{
+			DVSound::Loop(GetWorld(), nullptr, TEXT("SW_AmbWind"), 0.15f);
+		}
 	}
 }
 

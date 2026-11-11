@@ -89,6 +89,8 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Mission") float JumpTime = 0.f;
 	/** Points of interest on this operation (see ADVPointOfInterest). */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Mission") int32 IntelFound = 0;
+	/** Hunt missions: the warden to kill (marked on the HUD). */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Mission") TObjectPtr<class ADVSoldierCharacter> HuntTarget;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Mission") int32 IntelTotal = 0;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Mission") int32 SurvivorsFound = 0;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Mission") int32 SurvivorsTotal = 0;

@@ -58,6 +58,7 @@ protected:
 
 	TWeakObjectPtr<UExponentialHeightFogComponent> Fog;
 	float BaseDensity = 0.f;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> StormSound;
 	FLinearColor BaseColor = FLinearColor::Black;
 
 	void ApplySight(float Fraction);

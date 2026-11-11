@@ -34,6 +34,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	void Detonate();
+	UFUNCTION() void OnBounce(const FHitResult& Hit, const FVector& ImpactVelocity);
 	UFUNCTION(NetMulticast, Reliable) void MulticastBlast(FVector_NetQuantize Location);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USphereComponent> Collision;

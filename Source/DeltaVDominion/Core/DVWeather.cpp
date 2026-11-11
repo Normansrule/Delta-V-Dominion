@@ -1,4 +1,6 @@
 #include "Core/DVWeather.h"
+#include "Components/AudioComponent.h"
+#include "Core/DVFx.h"
 #include "Core/DVGameMode.h"
 #include "Characters/DVSquadAIController.h"
 #include "DeltaVDominion.h"
@@ -98,6 +100,19 @@ void ADVWeather::Tick(float DeltaSeconds)
 		if (FMath::Abs(Sight - AppliedSight) > 0.04f || (Sight == 1.f && AppliedSight != 1.f))
 		{
 			ApplySight(Sight);
+		}
+	}
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		// The front is heard before it is seen thick: wind and rain swell with it and die away after.
+		if (!StormSound && Strength > 0.01f)
+		{
+			const bool bWet = FrontName.Contains(TEXT("Rain")) || FrontName.Contains(TEXT("Monsoon")) || FrontName.Contains(TEXT("squall"));
+			StormSound = DVSound::Loop(GetWorld(), nullptr, bWet ? TEXT("SW_AmbRain") : TEXT("SW_AmbStorm"), 0.01f);
+		}
+		if (StormSound)
+		{
+			StormSound->SetVolumeMultiplier(FMath::Max(0.001f, 0.8f * Strength));
 		}
 	}
 	if (Fog.IsValid())

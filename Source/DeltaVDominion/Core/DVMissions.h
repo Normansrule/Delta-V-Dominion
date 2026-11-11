@@ -13,6 +13,7 @@ enum class EDVMissionKind : uint8
 	Recon,		// recover every intel cache; the garrison is optional
 	Rescue,		// bring every stranded survivor home
 	Purge,		// clear the garrison while reinforcements keep landing
+	Hunt,		// find and kill the warden commanding the garrison; the rest is optional
 	Num
 };
 

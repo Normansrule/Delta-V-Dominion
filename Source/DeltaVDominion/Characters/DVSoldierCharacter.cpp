@@ -621,6 +621,24 @@ void ADVSoldierCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// Footsteps: a step every stride on the ground, four takes so it never repeats, quieter when crouched, louder at a
+	// sprint. Played on every machine from replicated movement, so you hear the squad and the frames moving around you.
+	if (GetNetMode() != NM_DedicatedServer && !bIsDead && GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround())
+	{
+		const float Speed = GetVelocity().Size2D();
+		if (Speed > 120.f)
+		{
+			StrideLeft -= Speed * DeltaSeconds;
+			if (StrideLeft <= 0.f)
+			{
+				StrideLeft = Speed > 500.f ? 190.f : 150.f;
+				static const TCHAR* Steps[4] = { TEXT("SW_Footstep1"), TEXT("SW_Footstep2"), TEXT("SW_Footstep3"), TEXT("SW_Footstep4") };
+				const float Volume = (bIsCrouched ? 0.18f : 0.45f) * FMath::Clamp(Speed / 450.f, 0.5f, 1.4f) * (IsLocallyControlled() ? 0.6f : 1.f);
+				DVSound::At(GetWorld(), Steps[FMath::RandRange(0, 3)], GetActorLocation() - FVector(0.f, 0.f, 90.f), Volume, 0, 0.1f);
+			}
+		}
+	}
+
 	if (HasAuthority())
 	{
 		// Mirror predicted movement flags into replicated state for other clients' animation.
@@ -874,7 +892,7 @@ void ADVSoldierCharacter::ServerTakedown_Implementation(ADVSoldierCharacter* Vic
 	{
 		return;	// server re-checks reach and awareness
 	}
-	DVSound::At(GetWorld(), TEXT("SW_Impact"), Victim->GetActorLocation(), 1.f, 0, 0.1f);
+	DVSound::At(GetWorld(), TEXT("SW_Takedown"), Victim->GetActorLocation(), 1.f, 0, 0.1f);
 	DVFx::Flash(GetWorld(), Victim->GetActorLocation() + FVector(0.f, 0.f, 60.f), FLinearColor(0.3f, 0.6f, 1.f), 1200.f, 300.f, 0.08f);
 	// A shock-blade to the reactor: the frame drops without a sound anyone else hears.
 	DVCombat::ApplyDamage(this, Victim, 99999.f, false);
@@ -1345,5 +1363,5 @@ void ADVSoldierCharacter::ServerThrowGrenade_Implementation(FVector_NetQuantizeN
 	{
 		Frag->Launch(this, Dir * 1500.f + FVector(0.f, 0.f, 380.f) + GetVelocity() * 0.5f);
 	}
-	DVSound::At(GetWorld(), TEXT("SW_Slide"), GetActorLocation(), 0.4f);
+	DVSound::At(GetWorld(), TEXT("SW_GrenadePin"), GetActorLocation(), 0.7f);
 }

@@ -44,6 +44,8 @@ class DELTAVDOMINION_API ADVSoldierCharacter : public ACharacter, public IAbilit
 	GENERATED_BODY()
 
 public:
+	float StrideLeft = 0.f;
+
 	/** Frag grenades carried (refilled by supply caches and drops). */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Soldier") int32 Grenades = 3;
 	static constexpr int32 MaxGrenades = 3;
@@ -82,6 +84,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Soldier") FGuid GetRosterId() const { return RosterId; }
 	UFUNCTION(BlueprintPure, Category = "Soldier") FString GetSoldierName() const { return SoldierName; }
+	void SetSoldierName(const FString& Name) { SoldierName = Name; }
 
 	// --- Combat -------------------------------------------------------------
 	UFUNCTION(BlueprintPure, Category = "Soldier") ADVWeaponBase* GetCurrentWeapon() const { return CurrentWeapon; }

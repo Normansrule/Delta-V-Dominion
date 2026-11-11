@@ -11,7 +11,7 @@ import os
 import unreal
 
 DEST = "/Game/Audio"
-LOOPS = ("SW_AmbWind", "SW_AmbHangar", "SW_EngineGround", "SW_EngineGunship")
+LOOPS = ("SW_AmbWind", "SW_AmbHangar", "SW_EngineGround", "SW_EngineGunship", "SW_AmbStorm", "SW_AmbRain", "SW_AmbJungle", "SW_AmbSurf", "SW_AmbCrystal")
 
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 lib = unreal.EditorAssetLibrary
