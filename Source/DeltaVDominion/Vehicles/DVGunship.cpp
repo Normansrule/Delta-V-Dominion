@@ -228,7 +228,7 @@ void ADVGunship::Tick(float DeltaSeconds)
 			TargetYaw = View.Yaw;
 		}
 
-		// Toggles: F flight mode, V cockpit view, X flares.
+		// Toggles (bindable, see DVControls): flight mode, cockpit view, flares.
 		const bool bF = PC->IsInputKeyDown(DVControls::Key(EDVInput::VehicleMode)), bV = PC->IsInputKeyDown(DVControls::Key(EDVInput::VehicleCamera)),
 			bX = PC->IsInputKeyDown(DVControls::Key(EDVInput::Flares));
 		if (bF && !bWasF)

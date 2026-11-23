@@ -131,6 +131,9 @@ public:
 	/** Tests: "DVListMissions" logs every mission in the campaign (title, kind, twists). */
 	UFUNCTION(Exec)
 	void DVListMissions();
+	/** Tests: "DVSpaceTest [Delay]" puts the Raven in front of the nearest reactor vent and fires rockets into it. */
+	UFUNCTION(Exec)
+	void DVSpaceTest(float Delay = 0.f);
 
 	/** Console (dev): "DVDebugPawns" logs every pawn's class, location and visibility. */
 	UFUNCTION(Exec)

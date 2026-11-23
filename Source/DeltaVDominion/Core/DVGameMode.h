@@ -23,6 +23,9 @@ class DELTAVDOMINION_API ADVGameMode : public AGameModeBase
 	GENERATED_BODY()
 
 public:
+	/** Space battles: a fighter or a frigate vent was destroyed. */
+	void OnSpaceTargetDown(class ADVSpaceTarget* Target);
+
 	/** Radio line from outside the mode (weather fronts). */
 	void SayOnRadio(const FString& Speaker, const FString& Text, float Delay = 0.f) { Radio(Speaker, Text, Delay); }
 
@@ -143,6 +146,13 @@ private:
 	int32 WantSurvivors = 1;
 	int32 PurgeWaves = 0;
 	void ApplyGeneratedMission();
+	/** Space battle: the map has a CINDER frigate (ADVFrigateNode vents). The squad flies the Raven from the deck. */
+	bool bSpaceOp = false;
+	int32 FighterWaves = 0;
+	FVector SpaceAnchor = FVector::ZeroVector;
+	void SetupSpaceOp();
+	void SpawnFighters(int32 Count);
+	void BoardRavenForSpace(APlayerController* PC);
 	void PayChallenges();
 	FVector SecondObjective = FVector::ZeroVector;
 	void StartExtract();

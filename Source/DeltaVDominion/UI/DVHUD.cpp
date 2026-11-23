@@ -1,6 +1,7 @@
 #include "UI/DVHUD.h"
 #include "UI/DVUIStyle.h"
 #include "Core/DVControls.h"
+#include "Core/DVSpace.h"
 #include "Core/DVWeather.h"
 #include "Characters/DVSoldierCharacter.h"
 #include "Characters/DVCommandComponent.h"
@@ -960,10 +961,15 @@ void ADVHUD::DrawVehicle(APawn* Vehicle)
 		Text(FString::Printf(TEXT("HULL %d%%"), FMath::RoundToInt(Hull * 100.f)), X + S(430.f), Y, Hull < 0.3f ? DVHudColors::Hostile : DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, false, true);
 		Bar(X + S(250.f), Y + S(26.f), S(180.f), S(5.f), Hull, Hull < 0.3f ? DVHudColors::Hostile : DVHudColors::Health);
 	}
-	const FString Help = Cast<ADVGunship>(Vehicle) ? TEXT("F hover/jet  |  V cockpit  |  X flares  |  LMB cannon  RMB rockets  |  Z exit")
-		: Cast<ADVHoverbike>(Vehicle) ? TEXT("W/S throttle  |  mouse steer  |  Shift boost  |  Space hop  |  LMB guns  |  Z exit")
-		: TEXT("WASD drive  |  mouse aim  |  LMB fire  |  Z exit");
-	Text(Help, CX, Canvas->ClipY - S(40.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption, true);
+	using namespace DVControls;
+	const FString Exit = Cap(EDVInput::Interact) + TEXT(" exit");
+	const FString Help = Cast<ADVGunship>(Vehicle)
+		? FString::Printf(TEXT("%s %s climb/descend  |  %s hover/jet  |  %s camera  |  %s flares  |  [LMB] cannon  [RMB] rockets  |  %s"),
+			*Cap(EDVInput::VehicleUp), *Cap(EDVInput::VehicleDown), *Cap(EDVInput::VehicleMode), *Cap(EDVInput::VehicleCamera), *Cap(EDVInput::Flares), *Exit)
+		: Cast<ADVHoverbike>(Vehicle) ? FString::Printf(TEXT("mouse steers, %s goes  |  %s boost  |  %s hop  |  [LMB] guns  |  %s"),
+			*Cap(EDVInput::MoveForward), *Cap(EDVInput::Boost), *Cap(EDVInput::VehicleUp), *Exit)
+		: FString::Printf(TEXT("mouse steers, %s goes  |  %s handbrake  |  [LMB] fire  |  %s"), *Cap(EDVInput::MoveForward), *Cap(EDVInput::VehicleUp), *Exit);
+	Text(Help, CX, Canvas->ClipY - S(118.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption, true);
 }
 
 void ADVHUD::DrawMemorial()
@@ -1504,6 +1510,31 @@ void ADVHUD::DrawPoints(const ADVGameState* GS, float BelowY)
 	if (GS->Phase != EDVMissionPhase::InProgress || GS->Ascent != 0)
 	{
 		return;
+	}
+	// Space battle: brackets on every fighter and vent in front of you, vents with a health bar.
+	for (TActorIterator<ADVSpaceTarget> It(GetWorld()); It && PlayerOwner; ++It)
+	{
+		FVector2D Screen;
+		if (It->IsDestroyed() || !PlayerOwner->ProjectWorldLocationToScreen(It->GetActorLocation(), Screen, true))
+		{
+			continue;
+		}
+		const bool bVent = It->IsA<ADVFrigateNode>();
+		const FLinearColor C = bVent ? DVHudColors::Warn : DVHudColors::Hostile;
+		const float B = S(bVent ? 22.f : 14.f), L = S(7.f), T = S(2.f);
+		for (const FVector2D Corner : { FVector2D(-1, -1), FVector2D(1, -1), FVector2D(-1, 1), FVector2D(1, 1) })
+		{
+			const FVector2D P = Screen + Corner * B;
+			DrawLine(P.X, P.Y, P.X - Corner.X * L, P.Y, C, T);
+			DrawLine(P.X, P.Y, P.X, P.Y - Corner.Y * L, C, T);
+		}
+		const APawn* Me = PlayerOwner->GetPawn();
+		const int32 Metres = Me ? FMath::RoundToInt(FVector::Dist(Me->GetActorLocation(), It->GetActorLocation()) / 100.f) : 0;
+		Text(FString::Printf(TEXT("%s  %dm"), *It->Label, Metres), Screen.X, Screen.Y + B + S(4.f), C, GEngine->GetSmallFont(), DVType::Caption, true);
+		if (bVent)
+		{
+			Bar(Screen.X - B, Screen.Y - B - S(8.f), B * 2.f, S(3.f), It->GetHealthFraction(), C);
+		}
 	}
 	if (const ADVSoldierCharacter* Warden = GS->HuntTarget; Warden && !Warden->IsDead() && PlayerOwner)
 	{

@@ -1,4 +1,5 @@
 #include "Core/DVFx.h"
+#include "Core/DVSpace.h"
 #include "Characters/DVTownsfolk.h"
 #include "Vehicles/DVVehicleKit.h"
 #include "Sound/SoundBase.h"
@@ -259,6 +260,15 @@ void DVCombat::RadialDamage(ADVSoldierCharacter* Shooter, const FVector& Center,
 	if (Shooter->TeamId == 1)
 	{
 		ADVTownsfolk::BlastNear(Shooter->GetWorld(), Center, Radius * 0.8f, Shooter);
+	}
+	// Space battle targets: measured to their hit sphere.
+	for (TActorIterator<ADVSpaceTarget> It(Shooter->GetWorld()); It; ++It)
+	{
+		const float Dist = FMath::Max(0.f, FVector::Dist(It->GetActorLocation(), Center) - It->HitRadius);
+		if (Dist <= Radius)
+		{
+			It->TakeBlast(Damage * (1.f - 0.7f * Dist / Radius), Shooter);
+		}
 	}
 	// Vehicles take blast damage on their hulls (measured to the hull, which is bigger than a soldier).
 	for (TActorIterator<APawn> It(Shooter->GetWorld()); It; ++It)

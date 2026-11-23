@@ -186,7 +186,8 @@ def build():
            "CINDER cannot reach a machine with no chip in it, which makes the Guild Council's foundries the last place the cure can be made.",
            (1.0, 0.42, 0.22), 0.9, [op("Steamheart", "The Valve Quarter, Brasshaven", "/Game/Maps/Brasshaven")])
     system("Sirius", galactic(8.6, 227.2, -8.9), "Local Bubble", 8.6, ACCORD,
-           "Twin-star fleet anchorage. What remains of the Accord's Second Fleet is regrouping here.", (0.75, 0.85, 1.0), 1.6)
+           "Twin-star fleet anchorage. What remains of the Accord's Second Fleet is regrouping here, and a CINDER frigate "
+           "has just jumped in on top of them.", (0.75, 0.85, 1.0), 1.6, [op("Hullbreaker", "Second Fleet anchorage, Sirius (space battle)", "/Game/Maps/Orbit")])
     system("Luyten's Star", galactic(12.2, 212.3, 19.9), "Local Bubble", 12.2, CONTESTED,
            "Neon Verge: an orbital megacity above a black lake, where data brokers sell CINDER's secrets to anyone. "
            "Juno Kade holds the one clean sample of the Static, and she wants a favour for it.",

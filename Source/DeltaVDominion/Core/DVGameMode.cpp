@@ -1,5 +1,6 @@
 #include "Core/DVGameMode.h"
 #include "Core/DVMissions.h"
+#include "Core/DVSpace.h"
 #include "Core/DVWeather.h"
 #include "Core/DVRosterSubsystem.h"
 #include "Core/DVPlayerController.h"
@@ -84,6 +85,7 @@ void ADVGameMode::StartPlay()
 	}
 	SetupMissionForMap();
 	SetupOperation();
+	SetupSpaceOp();
 	if (bIsHub || bIsTrainingMap)
 	{
 		return;
@@ -243,6 +245,12 @@ void ADVGameMode::SetupMissionForMap()
 		    { TEXT("Gny. Sgt. Halloran"), TEXT("Sand bars between the islands. Cross them fast. There's no cover on open water.") },
 		    { TEXT("Deck Chief Ruiz"), TEXT("Marlin's at the south pier. She floats. Mostly.") },
 		    { TEXT("CINDER"), TEXT("THE SEA KEEPS EVERYTHING. SO DO I.") } } },
+		{ TEXT("Orbit"), TEXT("Hullbreaker"), TEXT("Burn out the CINDER frigate's four reactor vents"), TEXT("Second Fleet anchorage, Sirius"),
+		  TEXT("Sirius  |  Space battle  |  You fly the Raven"),
+		  { { TEXT("Capt. Vance (Kestrel)"), TEXT("Delta, a CINDER frigate jumped into the anchorage and it's carving up the Second Fleet. Launch.") },
+		    { TEXT("Gny. Sgt. Halloran"), TEXT("Four reactor vents glowing on its hull. Rockets on the vents, cannon on the fighters. Keep moving.") },
+		    { TEXT("Deck Chief Ruiz"), TEXT("Raven's fuelled and armed. Bring her home, Commander. All of her.") },
+		    { TEXT("CINDER"), TEXT("THE FLEET IS OBSOLETE. I AM DECOMMISSIONING IT.") } } },
 		{ TEXT("Gaia"), TEXT("Gaia Falls"), TEXT("Hold the hills outside the capital"), TEXT("Lagos Arcology outskirts, Gaia"),
 		  TEXT("Earth  |  Day 30 of the uprising"),
 		  { { TEXT("Admiral Osei (Accord Command)"), TEXT("All units, this is Gaia Command. CINDER's landing force is on the ground. This is home. Hold it.") },
@@ -1205,7 +1213,12 @@ void ADVGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewP
 			SquadLeader = Leader;
 			LeaderController = NewPlayer;
 			SpawnSquadFor(Leader);
-			if (GetWorld()->URL.HasOption(TEXT("descent")) && !bIsHub)
+			if (bSpaceOp)
+			{
+				TWeakObjectPtr<APlayerController> Weak = NewPlayer;
+				GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Weak]() { BoardRavenForSpace(Weak.Get()); }));
+			}
+			else if (GetWorld()->URL.HasOption(TEXT("descent")) && !bIsHub)
 			{
 				// Launched from the galaxy map: start aboard the Raven, high over the LZ (next tick, once everyone exists).
 				TWeakObjectPtr<APlayerController> Weak = NewPlayer;
@@ -2185,5 +2198,134 @@ void ADVGameMode::ApplyGeneratedMission()
 				EndMission(false);
 			}
 		}), 480.f, false);
+	}
+}
+
+void ADVGameMode::SetupSpaceOp()
+{
+	ADVGameState* GS = GetDVGameState();
+	TArray<ADVFrigateNode*> Nodes;
+	for (TActorIterator<ADVFrigateNode> It(GetWorld()); It; ++It)
+	{
+		Nodes.Add(*It);
+	}
+	if (!GS || Nodes.Num() == 0)
+	{
+		return;
+	}
+	bSpaceOp = true;
+	FVector Centre = FVector::ZeroVector;
+	for (const ADVFrigateNode* N : Nodes)
+	{
+		Centre += N->GetActorLocation();
+	}
+	SpaceAnchor = Centre / Nodes.Num();
+	GS->EnemiesTotal = GS->EnemiesRemaining = Nodes.Num();
+	GS->ObjectiveLocation = SpaceAnchor;
+	SpawnFighters(6);
+	// The first player usually logged in before StartPlay: put whoever is already here into the Raven.
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		TWeakObjectPtr<APlayerController> Weak = It->Get();
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Weak]() { BoardRavenForSpace(Weak.Get()); }));
+	}
+	// Reinforcements launch from the frigate while it still has vents to protect.
+	FTimerHandle Waves;
+	GetWorldTimerManager().SetTimer(Waves, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		int32 Alive = 0;
+		for (TActorIterator<ADVSpaceFighter> It(GetWorld()); It; ++It)
+		{
+			Alive += It->IsDestroyed() ? 0 : 1;
+		}
+		if (!bMissionEnded && Alive < 3 && FighterWaves < 5)
+		{
+			SpawnFighters(4);
+			Radio(TEXT("Capt. Vance (Kestrel)"), TEXT("More interceptors launching off the frigate's flight deck!"));
+		}
+		// Lose the Raven, lose the op.
+		if (!bMissionEnded)
+		{
+			for (TActorIterator<ADVGunship> It(GetWorld()); It; ++It)
+			{
+				if (const UDVSeatComponent* Seat = UDVSeatComponent::FindOn(*It); Seat && Seat->bWrecked && It->ActorHasTag(TEXT("DV_PlayerRaven")))
+				{
+					Radio(TEXT("Capt. Vance (Kestrel)"), TEXT("Raven's down! Recovery teams, go! Pull them out!"));
+					EndMission(false);
+					break;
+				}
+			}
+		}
+	}), 6.f, true, 20.f);
+}
+
+void ADVGameMode::SpawnFighters(int32 Count)
+{
+	++FighterWaves;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FVector Loc = SpaceAnchor + FMath::VRand() * FMath::FRandRange(3000.f, 6000.f) + FVector(0.f, 0.f, 1500.f);
+		if (ADVSpaceFighter* F = GetWorld()->SpawnActor<ADVSpaceFighter>(ADVSpaceFighter::StaticClass(), Loc, FMath::VRand().Rotation(), Params))
+		{
+			F->Anchor = SpaceAnchor;
+		}
+	}
+}
+
+void ADVGameMode::BoardRavenForSpace(APlayerController* PC)
+{
+	ADVSoldierCharacter* Pilot = PC ? Cast<ADVSoldierCharacter>(PC->GetPawn()) : nullptr;
+	if (!Pilot)
+	{
+		return;	// already aboard (the pawn is the Raven) or not spawned yet
+	}
+	ADVGunship* Best = nullptr;
+	for (TActorIterator<ADVGunship> It(GetWorld()); It; ++It)
+	{
+		if (!Best || FVector::DistSquared(It->GetActorLocation(), Pilot->GetActorLocation()) < FVector::DistSquared(Best->GetActorLocation(), Pilot->GetActorLocation()))
+		{
+			Best = *It;
+		}
+	}
+	if (UDVSeatComponent* Seat = Best ? UDVSeatComponent::FindOn(Best) : nullptr)
+	{
+		Best->Tags.AddUnique(TEXT("DV_PlayerRaven"));
+		Seat->MaxHealth = Seat->Health = 900.f;	// a space-rated hull: it has to survive a dogfight
+		Pilot->TeleportTo(Best->GetActorLocation() + Best->GetActorRightVector() * -300.f + FVector(0.f, 0.f, 20.f), Pilot->GetActorRotation());
+		if (!Seat->Enter(Pilot, PC))
+		{
+			UE_LOG(LogDV, Warning, TEXT("Space op: could not board %s"), *GetNameSafe(Best));
+		}
+	}
+}
+
+void ADVGameMode::OnSpaceTargetDown(ADVSpaceTarget* Target)
+{
+	ADVGameState* GS = GetDVGameState();
+	if (!GS || !Target || bMissionEnded)
+	{
+		return;
+	}
+	if (Target->IsA<ADVFrigateNode>())
+	{
+		GS->EnemiesRemaining = FMath::Max(0, GS->EnemiesRemaining - 1);
+		GS->MulticastKillFeed(TEXT("You"), TEXT("Reactor vent"), false);
+		if (GS->EnemiesRemaining == 0)
+		{
+			Radio(TEXT("Capt. Vance (Kestrel)"), TEXT("Her reactor's going critical! She's breaking up! Get clear, Delta!"));
+			DVFx::Explosion(GetWorld(), SpaceAnchor, 6.f);
+			FTimerHandle Handle;
+			GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &ADVGameMode::EndMission, true), 4.f, false);
+		}
+		else
+		{
+			Radio(TEXT("Gny. Sgt. Halloran"), FString::Printf(TEXT("Vent's out! %d to go."), GS->EnemiesRemaining));
+		}
+	}
+	else
+	{
+		GS->MulticastKillFeed(TEXT("You"), TEXT("Interceptor"), false);
 	}
 }

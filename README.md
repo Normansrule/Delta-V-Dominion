@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows%2064--bit-2ea44f?style=for-the-badge"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.38-blue?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.39-blue?style=for-the-badge">
   <img alt="Engine" src="https://img.shields.io/badge/Unreal%20Engine-5.8-black?style=for-the-badge">
 </p>
 
@@ -34,6 +34,18 @@ is designed in but not yet tested over two machines.
   <img src="docs/media/worlds_grid.jpg" width="720" alt="Four of the twenty worlds: a jungle, a glacier, a crystal field and an ocean of islands">
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
+
+### What's new in 0.39
+
+- **The first space battle: Operation Hullbreaker.** A CINDER frigate has jumped into the Second Fleet's anchorage at
+  Sirius. You launch already flying the Raven off an Accord carrier's deck, into a field of asteroids and burning
+  ships over a blue world, and burn out the frigate's four reactor vents with rockets while its interceptors make
+  attack runs on you. Every fighter and vent is bracketed on the HUD with its range; vents show their health. More
+  interceptors launch while the frigate still has vents to protect, and if the Raven goes, so does the op. On the
+  galaxy map under Sirius.
+- The vehicle key hint now shows your bound keys, sitting clear of the fire-support bar.
+
+<p align="center"><img src="docs/media/space_battle.jpg" width="720" alt="Hullbreaker: the Raven closing on the frigate's reactor vents, then a vent burning out"></p>
 
 ### What's new in 0.38
 
@@ -92,6 +104,7 @@ Every operation is playable. Download the game, open the war table on the Kestre
 | White Silence | Vault Field, Kapteyn b | Lethal | [![Play](https://img.shields.io/badge/White%20Silence-Play-f2b01e?style=flat-square)](../../releases/latest) |
 | Emerald Wake | The drowned temples, Wolf 1061 c | Lethal | [![Play](https://img.shields.io/badge/Emerald%20Wake-Play-f2b01e?style=flat-square)](../../releases/latest) |
 | Tidefall | The Chain, Teegarden b | Lethal | [![Play](https://img.shields.io/badge/Tidefall-Play-f2b01e?style=flat-square)](../../releases/latest) |
+| Hullbreaker | Second Fleet anchorage, Sirius | Space battle | [![Play](https://img.shields.io/badge/Hullbreaker-Play-f2b01e?style=flat-square)](../../releases/latest) |
 
 **Website:** [normansrule.github.io/delta-v-dominion](https://normansrule.github.io/delta-v-dominion/). You can plan an op there and
 watch who comes home.

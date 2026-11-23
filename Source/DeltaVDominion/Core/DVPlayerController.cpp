@@ -10,6 +10,7 @@
 #include "Core/DVWeather.h"
 #include "Core/DVControls.h"
 #include "Core/DVMissions.h"
+#include "Core/DVSpace.h"
 #include "Camera/CameraComponent.h"
 #include "InputKeyEventArgs.h"
 #include "Core/DVInteractable.h"
@@ -577,6 +578,40 @@ void ADVPlayerController::DVViewBulwark(float Distance)
 	{
 		SetViewTarget(Cam);
 	}
+}
+
+void ADVPlayerController::DVSpaceTest(float Delay)
+{
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		ADVGunship* Raven = Cast<ADVGunship>(GetPawn());
+		ADVFrigateNode* Vent = nullptr;
+		for (TActorIterator<ADVFrigateNode> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDestroyed()) { Vent = *It; break; }
+		}
+		if (!Raven || !Vent)
+		{
+			return;
+		}
+		const FVector From = Vent->GetActorLocation() + FVector(-5000.f, 0.f, 1500.f);
+		Raven->TeleportTo(From, (Vent->GetActorLocation() - From).Rotation());
+		SetControlRotation((Vent->GetActorLocation() - From).Rotation());
+		for (int32 i = 0; i < 6; ++i)
+		{
+			FTimerHandle Shot;
+			TWeakObjectPtr<ADVGunship> WeakRaven = Raven;
+			const FVector Aim = Vent->GetActorLocation();
+			GetWorldTimerManager().SetTimer(Shot, FTimerDelegate::CreateWeakLambda(this, [WeakRaven, Aim]()
+			{
+				if (ADVGunship* R = WeakRaven.Get())
+				{
+					R->DebugFire(true, Aim);
+				}
+			}), 0.5f + i * 1.2f, false);
+		}
+	}), FMath::Max(Delay, 0.001f), false);
 }
 
 void ADVPlayerController::DVListMissions()

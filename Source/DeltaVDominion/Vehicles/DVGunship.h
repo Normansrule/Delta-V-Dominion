@@ -45,6 +45,8 @@ public:
 
 	/** Scripted input for trailers and tests: local move (fwd, right, up), yaw rate deg/s, fire cannon/rockets. */
 	void SetAutopilot(const FVector& Move, float YawRate, bool bCannon, bool bRockets) { AutoMove = Move; AutoYawRate = YawRate; bAutoCannon = bCannon; bAutoRockets = bRockets; }
+	/** Tests: fire one shot (server) at AimPoint as if the pilot pulled the trigger. */
+	void DebugFire(bool bRocket, const FVector& AimPoint) { LastCannon = LastRocket = -100.0; ServerFire(bRocket, AimPoint); }
 
 protected:
 	UFUNCTION(Server, Unreliable) void ServerInput(FVector_NetQuantize10 Move, float Yaw, float Pitch);
