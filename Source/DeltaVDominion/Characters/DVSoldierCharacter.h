@@ -223,6 +223,9 @@ protected:
 	UPROPERTY() TObjectPtr<UStaticMesh> ArmourSphere;
 	UPROPERTY() TObjectPtr<UStaticMesh> ArmourCylinder;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ArmourMaterial;
+	// The gear library (v0.41, Scripts/build_gear.py): bevelled and curved kit shapes and the fabric/metal material.
+	UPROPERTY() TObjectPtr<UMaterialInterface> GearMaterial;
+	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> GearMeshes;	// Box, Pouch, Plate, Helmet, Cyl, Wedge, Visor, Ball
 	FString ArmourKey;	// style + paint + body the current kit was built for
 	void BuildArmour(const FLinearColor& Paint);
 	UPROPERTY() TObjectPtr<UDVAttributeSet> AttributeSet;
@@ -290,10 +293,11 @@ private:
 	void Input_Dash();
 	void Input_FireStarted();
 	void Input_FireCompleted();
-	void Input_AimStarted() { SetAiming(true); }
-	void Input_AimCompleted() { SetAiming(false); }
-	void Input_SprintStarted() { SetSprinting(true); }
-	void Input_SprintCompleted() { SetSprinting(false); }
+	// Hold or toggle, as the settings screen says (v0.41).
+	void Input_AimStarted();
+	void Input_AimCompleted();
+	void Input_SprintStarted();
+	void Input_SprintCompleted();
 	void Input_Crouch();
 	void Input_Reload() { TryReload(); }
 	void Input_LeanLeft() { SetLean(LeanAmount < -0.5f ? 0.f : -1.f); }

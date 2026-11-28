@@ -54,6 +54,8 @@ void DVSettings::Load()
 	GConfig->GetFloat(DVSettingsData::Section, TEXT("FOV"), V.FOV, Ini);
 	GConfig->GetFloat(DVSettingsData::Section, TEXT("Sensitivity"), V.Sensitivity, Ini);
 	GConfig->GetBool(DVSettingsData::Section, TEXT("InvertY"), V.bInvertY, Ini);
+	GConfig->GetBool(DVSettingsData::Section, TEXT("ToggleAim"), V.bToggleAim, Ini);
+	GConfig->GetBool(DVSettingsData::Section, TEXT("ToggleSprint"), V.bToggleSprint, Ini);
 	GConfig->GetFloat(DVSettingsData::Section, TEXT("Volume"), V.Volume, Ini);
 	V.Quality = FMath::Clamp(V.Quality, 0, 4);
 	V.ResScale = FMath::Clamp(V.ResScale, 50, 100);
@@ -82,6 +84,8 @@ void DVSettings::Save()
 	GConfig->SetFloat(DVSettingsData::Section, TEXT("FOV"), V.FOV, Ini);
 	GConfig->SetFloat(DVSettingsData::Section, TEXT("Sensitivity"), V.Sensitivity, Ini);
 	GConfig->SetBool(DVSettingsData::Section, TEXT("InvertY"), V.bInvertY, Ini);
+	GConfig->SetBool(DVSettingsData::Section, TEXT("ToggleAim"), V.bToggleAim, Ini);
+	GConfig->SetBool(DVSettingsData::Section, TEXT("ToggleSprint"), V.bToggleSprint, Ini);
 	GConfig->SetFloat(DVSettingsData::Section, TEXT("Volume"), V.Volume, Ini);
 	GConfig->Flush(false, Ini);
 }
@@ -109,12 +113,12 @@ void DVSettings::Apply()
 
 int32 DVSettings::NumRows()
 {
-	return 9;
+	return 11;
 }
 
 FString DVSettings::RowGroup(int32 Row)
 {
-	return Row <= 4 ? TEXT("Graphics") : Row <= 7 ? TEXT("Controls") : TEXT("Audio");
+	return Row <= 4 ? TEXT("Graphics") : Row <= 9 ? TEXT("Controls") : TEXT("Audio");
 }
 
 FString DVSettings::RowName(int32 Row)
@@ -129,7 +133,9 @@ FString DVSettings::RowName(int32 Row)
 	case 5: return TEXT("Field of view");
 	case 6: return TEXT("Mouse sensitivity");
 	case 7: return TEXT("Invert look");
-	case 8: return TEXT("Master volume");
+	case 8: return TEXT("Aim down sights");
+	case 9: return TEXT("Sprint");
+	case 10: return TEXT("Master volume");
 	default: return FString();
 	}
 }
@@ -147,7 +153,9 @@ FString DVSettings::RowValue(int32 Row)
 	case 5: return FString::Printf(TEXT("%d"), FMath::RoundToInt(V.FOV));
 	case 6: return FString::Printf(TEXT("%.1f"), V.Sensitivity);
 	case 7: return DVSettingsData::OnOff(V.bInvertY);
-	case 8: return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V.Volume * 100.f));
+	case 8: return V.bToggleAim ? TEXT("Toggle") : TEXT("Hold");
+	case 9: return V.bToggleSprint ? TEXT("Toggle") : TEXT("Hold");
+	case 10: return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V.Volume * 100.f));
 	default: return FString();
 	}
 }
@@ -164,7 +172,9 @@ FString DVSettings::RowHelp(int32 Row)
 	case 5: return TEXT("Field of view on foot, in degrees. Aiming down sights still zooms in from it.");
 	case 6: return TEXT("How far the view turns for a given mouse movement. Aiming down sights is slower by the same ratio.");
 	case 7: return TEXT("Moving the mouse forward looks down instead of up.");
-	case 8: return TEXT("Everything you hear: weapons, radio, ambience and the interface.");
+	case 8: return TEXT("Hold the right mouse button to aim, or press it once to aim and again to stop.");
+	case 9: return TEXT("Hold Shift to sprint, or press it once to run and again to stop.");
+	case 10: return TEXT("Everything you hear: weapons, radio, ambience and the interface.");
 	default: return FString();
 	}
 }
@@ -182,7 +192,9 @@ void DVSettings::Step(int32 Row, int32 Dir)
 	case 5: V.FOV = FMath::Clamp(V.FOV + Dir * 5.f, 70.f, 110.f); break;
 	case 6: V.Sensitivity = FMath::Clamp(FMath::RoundToFloat((V.Sensitivity + Dir * 0.1f) * 10.f) / 10.f, 0.2f, 3.f); break;
 	case 7: V.bInvertY = !V.bInvertY; break;
-	case 8: V.Volume = FMath::Clamp(FMath::RoundToFloat((V.Volume + Dir * 0.1f) * 10.f) / 10.f, 0.f, 1.f); break;
+	case 8: V.bToggleAim = !V.bToggleAim; break;
+	case 9: V.bToggleSprint = !V.bToggleSprint; break;
+	case 10: V.Volume = FMath::Clamp(FMath::RoundToFloat((V.Volume + Dir * 0.1f) * 10.f) / 10.f, 0.f, 1.f); break;
 	default: return;
 	}
 	Save();

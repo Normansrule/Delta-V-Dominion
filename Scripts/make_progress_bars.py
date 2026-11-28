@@ -16,7 +16,7 @@ PROGRESS = {
     "kestrel": ("Kestrel hub", 86),
     "towns": ("Towns and factions", 56),
     "coop": ("Co-op", 25),
-    "art": ("Art and audio", 30),
+    "art": ("Art and audio", 38),
     "campaign": ("Campaign and story", 32),
 }
 

@@ -67,6 +67,29 @@ void ADVWeaponBase::OnRep_Data()
 	if (GetData() && GetData()->Mesh)
 	{
 		Mesh->SetSkeletalMeshAsset(GetData()->Mesh);
+		// v0.41: the template rifles' white plastic becomes a service finish: black polymer furniture and
+		// Cerakote-style painted steel, worn bright at the edges (M_DVGear).
+		static TWeakObjectPtr<UMaterialInterface> Gear;
+		if (!Gear.IsValid())
+		{
+			Gear = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Gear/M_DVGear_v2.M_DVGear_v2"));
+		}
+		if (Gear.IsValid())
+		{
+			for (int32 i = 0; i < Mesh->GetNumMaterials(); ++i)
+			{
+				if (UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Gear.Get(), this))
+				{
+					const bool bAlt = i % 2 == 1;
+					Mat->SetVectorParameterValue(TEXT("Color"), bAlt ? FLinearColor(0.11f, 0.1f, 0.075f) : FLinearColor(0.03f, 0.032f, 0.034f));
+					Mat->SetScalarParameterValue(TEXT("Metal"), bAlt ? 0.f : 0.3f);
+					Mat->SetScalarParameterValue(TEXT("Roughness"), 0.5f);
+					Mat->SetScalarParameterValue(TEXT("Wear"), 0.15f);
+					Mat->SetScalarParameterValue(TEXT("UVScale"), 1.f);
+					Mesh->SetMaterial(i, Mat);
+				}
+			}
+		}
 	}
 	PlaceholderMesh->SetVisibility(!HasRealMesh());
 	if (ADVSoldierCharacter* Soldier = Cast<ADVSoldierCharacter>(GetOwner()))

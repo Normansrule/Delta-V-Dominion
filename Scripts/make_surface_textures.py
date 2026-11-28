@@ -282,6 +282,60 @@ def snow(n=1024):
     save("Snow", np.clip(albedo, 0, 1), cavity_ao(h, 5) * 0.5 + 0.5, 0.55 + sparkle * 0.3, h, 16.0)
 
 
+# --------------------------------------------------------------------------------------------
+# Gear (v0.41): what soldiers and robots are made of
+# --------------------------------------------------------------------------------------------
+
+def fabric(n=1024):
+    """Ripstop nylon (one tile = 20 cm on a character): a plain weave, the ripstop grid every few millimetres, stitched
+    seams, and wear. Uniforms, plate-carrier covers, pouches and packs."""
+    x, y = grid(n)
+    weave_x = np.abs(np.sin(x * 2 * np.pi * 160)) ** 0.6
+    weave_y = np.abs(np.sin(y * 2 * np.pi * 160)) ** 0.6
+    over = (np.floor(x * 160 * 2) + np.floor(y * 160 * 2)) % 2
+    weave = np.where(over > 0, weave_x, weave_y)
+    rip = np.maximum(np.abs(((x * 16) % 1.0) - 0.5) < 0.012, np.abs(((y * 16) % 1.0) - 0.5) < 0.012).astype(float)
+    seam = (np.abs(((y * 2) % 1.0) - 0.5) < 0.01).astype(float)
+    stitches = seam * (((x * 120) % 1.0) < 0.55)
+    wrinkle = fbm(x, y, 4, 4, 151)
+    wear = np.clip((fbm(x, y, 8, 4, 153) - 0.62) * 4, 0, 1)
+    h = norm01(weave * 0.3 + rip * 0.08 + wrinkle * 0.7 - seam * 0.3 + stitches * 0.15)
+    albedo = 0.5 + (weave - 0.5) * 0.08 + (wrinkle - 0.5) * 0.15 + wear * 0.12 - seam * 0.1
+    save("Fabric", np.clip(albedo, 0, 1), cavity_ao(h, 3) * 0.4 + 0.6, 0.86 - wear * 0.1, h, 9.0)
+
+
+def camo(n=1024):
+    """A four-colour disruptive pattern as masks: R, G and B are three layers of blots at different sizes (the material
+    paints each its own shade of the unit's colour), A is fine speckle. No normal map: camouflage is printed on."""
+    x, y = grid(n)
+    layers = []
+    for i, (period, cut, seed) in enumerate(((4, 0.55, 161), (7, 0.6, 163), (12, 0.62, 165))):
+        wx, wy = warp(x, y, period, 0.25, seed + 1)
+        f = fbm(wx, wy, period, 4, seed)
+        layers.append(np.clip((f - cut) * 14, 0, 1))
+    speck = np.clip((fbm(x, y, 64, 2, 167) - 0.6) * 8, 0, 1)
+    m = np.stack(layers + [speck], axis=-1)
+    os.makedirs(OUT, exist_ok=True)
+    Image.fromarray((m * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(OUT, "T_Camo_M.png"))
+    print("surface Camo      %dpx" % n)
+
+
+def worn(n=1024):
+    """Painted metal that has seen a war (one tile = 40 cm): paint chipped back to bright metal at the edges of wear
+    patches, fine scratches, a faint orange peel. R albedo variation, B roughness, A height, and G here is the
+    metal mask (1 = bare metal showing through the paint)."""
+    x, y = grid(n)
+    patches = fbm(*warp(x, y, 6, 0.08, 171), 6, 5, 173)
+    chips = np.clip((patches - 0.66) * 18, 0, 1)
+    scratches = np.clip(1 - np.abs(np.sin((x * 0.7 + y * 0.25) * 700 + fbm(x, y, 6, 3, 175) * 25)) * 40, 0, 1) * (fbm(x, y, 10, 3, 177) > 0.6)
+    peel = fbm(x, y, 128, 2, 179)
+    bare = np.clip(chips + scratches * 0.8, 0, 1)
+    h = norm01(peel * 0.15 - chips * 0.5 - scratches * 0.2 + patches * 0.1)
+    albedo = 0.5 + (peel - 0.5) * 0.06 + (patches - 0.5) * 0.12
+    rough = 0.55 + (peel - 0.5) * 0.1 - bare * 0.25
+    save("Worn", np.clip(albedo, 0, 1), bare, np.clip(rough, 0, 1), h, 12.0)
+
+
 if __name__ == "__main__":
     ground()
     rock()
@@ -290,3 +344,6 @@ if __name__ == "__main__":
     metal()
     concrete()
     snow()
+    fabric()
+    camo()
+    worn()

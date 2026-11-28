@@ -9,6 +9,25 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 {
 	const FName OpticTag(TEXT("DVOptic"));
 
+	/** What a piece is made of, as M_DVGear's parameters. */
+	struct FSkin
+	{
+		FLinearColor Color = FLinearColor(0.3f, 0.3f, 0.3f);
+		float Fabric = 0.f;
+		float Camo = 0.f;
+		float Metal = 0.f;
+		float Rough = 0.55f;
+		float Wear = 0.4f;
+		float Glow = 0.f;	// > 0: an optic or a light (Emissive = Color * Glow), dimmed when the wearer goes down
+	};
+
+	FSkin Cloth(const FLinearColor& C, bool bCamo = false) { FSkin S; S.Color = C; S.Fabric = 1.f; S.Camo = bCamo ? 1.f : 0.f; S.Rough = 0.6f; return S; }
+	FSkin Polymer(const FLinearColor& C) { FSkin S; S.Color = C; S.Rough = 0.5f; S.Wear = 0.15f; return S; }
+	FSkin Painted(const FLinearColor& C, float Wear = 0.6f, float Metal = 0.f) { FSkin S; S.Color = C; S.Wear = Wear; S.Metal = Metal; S.Rough = 0.5f; return S; }
+	FSkin Steel(const FLinearColor& C, float Rough = 0.3f) { FSkin S; S.Color = C; S.Metal = 1.f; S.Rough = Rough; S.Wear = 0.2f; return S; }
+	FSkin Light(const FLinearColor& C, float Glow) { FSkin S; S.Color = C; S.Glow = Glow; S.Rough = 0.3f; S.Wear = 0.f; return S; }
+	FSkin Glass(const FLinearColor& Tint, float Glow) { FSkin S; S.Color = Tint; S.Glow = Glow; S.Rough = 0.06f; S.Wear = 0.f; S.Metal = 0.2f; return S; }
+
 	struct FCtx
 	{
 		AActor* Owner;
@@ -18,6 +37,7 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 		bool bHideHead;
 		FVector Fwd, Right, Up;	// the wearer's frame
 		TMap<FName, FTransform> RefWorld;	// every bone in the skeleton's rest pose, placed where the body stands
+		bool bGear = false;	// the gear material is in use (else M_GreyBox: Color / Emissive only)
 	};
 
 	/** Rest-pose world transforms of every bone, so the kit fits the same whatever pose the body is in right now. */
@@ -41,9 +61,21 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 		return T ? T->GetLocation() : C.Body->GetSocketLocation(FName(Name));
 	}
 
+	void ApplySkin(UMaterialInstanceDynamic* Mat, const FSkin& Skin, float UVScale)
+	{
+		Mat->SetVectorParameterValue(TEXT("Color"), Skin.Color);
+		Mat->SetVectorParameterValue(TEXT("Emissive"), Skin.Color * Skin.Glow);
+		Mat->SetScalarParameterValue(TEXT("Fabric"), Skin.Fabric);
+		Mat->SetScalarParameterValue(TEXT("Camo"), Skin.Camo);
+		Mat->SetScalarParameterValue(TEXT("Metal"), Skin.Metal);
+		Mat->SetScalarParameterValue(TEXT("Roughness"), Skin.Rough);
+		Mat->SetScalarParameterValue(TEXT("Wear"), Skin.Wear);
+		Mat->SetScalarParameterValue(TEXT("UVScale"), UVScale);
+	}
+
 	/** One piece: a mesh sized SizeCm (bounding box), centred at World, rotated Rot (world), attached to BoneName. */
 	UStaticMeshComponent* Piece(FCtx& C, UStaticMesh* Mesh, const TCHAR* BoneName, const FVector& World, const FQuat& Rot, const FVector& SizeCm,
-		const FLinearColor& Color, float Emissive = 0.f, bool bHead = false)
+		const FSkin& Skin, bool bHead = false)
 	{
 		if (!Mesh)
 		{
@@ -54,7 +86,7 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 		P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		P->SetCanEverAffectNavigation(false);
 		P->SetGenerateOverlapEvents(false);
-		P->SetCastShadow(true);
+		P->SetCastShadow(SizeCm.GetMax() > 3.f);
 		const FVector Extent = Mesh->GetBounds().BoxExtent * 2.f;
 		P->SetWorldScale3D(FVector(SizeCm.X / FMath::Max(Extent.X, 1.f), SizeCm.Y / FMath::Max(Extent.Y, 1.f), SizeCm.Z / FMath::Max(Extent.Z, 1.f)));
 		// Meshes may not be centred on their pivot: shift so the bounds centre lands on World.
@@ -72,13 +104,16 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 		}
 		if (UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(C.M.Base, P))
 		{
-			Mat->SetVectorParameterValue(TEXT("Color"), Color);
-			Mat->SetVectorParameterValue(TEXT("Emissive"), Color * Emissive);
+			// The gear textures tile about every 20 cm of fabric (40 cm of paint), whatever the piece's size.
+			// (Gear meshes carry box-projected UVs in their own 100-unit space, hence the 0.01.)
+			ApplySkin(Mat, Skin, FMath::Max(SizeCm.GetMax() / 20.f, 0.25f) * 0.01f);
+
 			P->SetMaterial(0, Mat);
 		}
-		if (Emissive > 0.f)
+		if (Skin.Glow > 0.f)
 		{
 			P->ComponentTags.Add(OpticTag);
+			P->ComponentTags.Add(FName(*FString::Printf(TEXT("DVGlow_%d"), FMath::RoundToInt(Skin.Glow))));
 		}
 		if (bHead)
 		{
@@ -89,29 +124,268 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 		return P;
 	}
 
+	UStaticMesh* Pick(UStaticMesh* Gear, UStaticMesh* Fallback) { return Gear ? Gear : Fallback; }
+
 	/** Rotation whose X runs along the limb from A to B, with Z kept facing the wearer's front/up as far as it can. */
 	FQuat Along(const FCtx& C, const FVector& A, const FVector& B)
 	{
-		const FVector X = (B - A).GetSafeNormal();
-		return FRotationMatrix::MakeFromXZ(X, C.Fwd).ToQuat();
+		return FRotationMatrix::MakeFromXZ((B - A).GetSafeNormal(), C.Fwd).ToQuat();
 	}
 
-	FQuat Facing(const FCtx& C)
+	/** Rotation whose Z (a cylinder's axis) runs from A to B. */
+	FQuat AxisAlong(const FCtx& C, const FVector& A, const FVector& B)
 	{
-		return FRotationMatrix::MakeFromXZ(C.Fwd, C.Up).ToQuat();
+		return FRotationMatrix::MakeFromZX((B - A).GetSafeNormal(), C.Fwd).ToQuat();
 	}
 
-	/** A plate on a limb segment, offset toward the front (or outward) of the limb. */
-	void LimbPlate(FCtx& C, const TCHAR* From, const TCHAR* To, float Along01, float Length, float Width, float Thick, const FVector& Offset, const FLinearColor& Color)
+	FQuat Facing(const FCtx& C, float YawDeg = 0.f)
+	{
+		return FQuat(C.Up, FMath::DegreesToRadians(YawDeg)) * FRotationMatrix::MakeFromXZ(C.Fwd, C.Up).ToQuat();
+	}
+
+	/** A part on a limb segment, between two joints, offset outward from the limb. */
+	void LimbPart(FCtx& C, UStaticMesh* Mesh, const TCHAR* From, const TCHAR* To, float Along01, float Length, float Width, float Thick, const FVector& Offset, const FSkin& Skin)
 	{
 		const FVector A = Bone(C, From), B = Bone(C, To);
-		const FVector Mid = FMath::Lerp(A, B, Along01) + Offset;
-		Piece(C, C.M.Box, From, Mid, Along(C, A, B), FVector(Length, Thick, Width), Color);
+		Piece(C, Mesh, From, FMath::Lerp(A, B, Along01) + Offset, Along(C, A, B), FVector(Length, Thick, Width), Skin);
+	}
+
+	/** A rod (piston, antenna, cable) from A to B, Dia thick. */
+	void Rod(FCtx& C, const TCHAR* BoneName, const FVector& A, const FVector& B, float Dia, const FSkin& Skin, bool bHead = false)
+	{
+		Piece(C, Pick(C.M.Cyl, C.M.Cylinder), BoneName, (A + B) * 0.5f, AxisAlong(C, A, B), FVector(Dia, Dia, FVector::Dist(A, B)), Skin, bHead);
+	}
+
+	FString Side(const TCHAR* Bone, const TCHAR* S) { return FString(Bone) + S; }
+
+	// ------------------------------------------------------------------------------------------------------------
+	// Accord marines: a modern infantry kit with a near-future edge (smoked AR visor, IFF strobe, suit lights)
+	// ------------------------------------------------------------------------------------------------------------
+	void Marine(FCtx& C, const FLinearColor& Paint, int32 Role)
+	{
+		const FDVArmourMeshes& M = C.M;
+		UStaticMesh* Box = Pick(M.GearBox, M.Box);
+		UStaticMesh* Pouch = Pick(M.Pouch, M.Box);
+		UStaticMesh* Plate = Pick(M.Plate, M.Box);
+		UStaticMesh* Ball = Pick(M.Ball, M.Sphere);
+		const FVector Head = Bone(C, TEXT("head")), Neck = Bone(C, TEXT("neck_01"));
+		const FVector Chest = Bone(C, TEXT("spine_05")), Belly = Bone(C, TEXT("spine_03")), Pelvis = Bone(C, TEXT("pelvis"));
+		const FVector Top = Head + C.Up * 6.f;
+		const FQuat Face = Facing(C), Back = Facing(C, 180.f);
+
+		const FSkin Camo = Cloth(Paint, true);
+		const FSkin Kit = Cloth(Paint * 0.85f, true);
+		const FSkin Black = Cloth(FLinearColor(0.035f, 0.036f, 0.034f));
+		const FSkin Coyote = Cloth(FLinearColor(0.2f, 0.15f, 0.09f));
+		const FSkin Hard = Polymer(FLinearColor(0.04f, 0.042f, 0.04f));
+		const FSkin Lens = Glass(FLinearColor(0.02f, 0.03f, 0.035f), 0.f);
+		const FSkin Cyan = Light(FLinearColor(0.15f, 0.75f, 1.f), 6.f);
+
+		// Head: a balaclava, a covered high-cut helmet with rails and a night-vision mount, ear defenders, a boom mic,
+		// and a smoked AR visor with its readout glowing along the bottom edge.
+		Piece(C, Ball, TEXT("head"), Head + C.Up * 3.f + C.Fwd * 1.f, Face, FVector(21.f, 18.f, 25.f), Black, true);
+		Piece(C, Pick(M.Helmet, M.Sphere), TEXT("head"), Top + C.Up * 2.f - C.Fwd * 0.5f, Face, FVector(28.f, 25.f, 19.f), Camo, true);
+		for (const float S : { -1.f, 1.f })
+		{
+			Piece(C, Box, TEXT("head"), Top + C.Right * 12.6f * S + C.Up * 1.f, Face, FVector(13.f, 1.6f, 2.6f), Hard, true);
+			Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("head"), Top + C.Right * 11.5f * S - C.Up * 5.f, FQuat(C.Fwd, HALF_PI) * Face, FVector(7.5f, 7.5f, 4.f), Hard, true);
+		}
+		Piece(C, Box, TEXT("head"), Top + C.Fwd * 12.5f + C.Up * 6.f, Face, FVector(3.f, 6.f, 4.f), Hard, true);
+		Piece(C, Pick(M.Visor, M.Box), TEXT("head"), Top + C.Fwd * 10.5f - C.Up * 4.5f, Face, FVector(6.f, 20.f, 7.f), Lens, true);
+		Piece(C, Box, TEXT("head"), Top + C.Fwd * 12.2f - C.Up * 7.6f, Face, FVector(0.6f, 14.f, 0.5f), Cyan, true);
+		Rod(C, TEXT("head"), Top + C.Right * 12.f - C.Up * 6.f, Head + C.Fwd * 9.f + C.Right * 4.f - C.Up * 4.f, 0.7f, Hard, true);
+
+		// Plate carrier: curved front and back plates in a camo cover, cummerbund, shoulder straps.
+		const FVector Core = FMath::Lerp(Chest, Belly, 0.35f);
+		Piece(C, Plate, TEXT("spine_05"), Core + C.Fwd * 11.5f, Face, FVector(9.f, 33.f, 33.f), Camo);
+		Piece(C, Plate, TEXT("spine_05"), Core - C.Fwd * 11.5f, Back, FVector(9.f, 32.f, 32.f), Camo);
+		for (const float S : { -1.f, 1.f })
+		{
+			Piece(C, Box, TEXT("spine_04"), FMath::Lerp(Chest, Belly, 0.6f) + C.Right * 15.5f * S, Face, FVector(22.f, 4.f, 15.f), Kit);
+			Piece(C, Box, TEXT("spine_05"), Chest + C.Up * 7.f + C.Right * 9.f * S, Face, FVector(26.f, 6.f, 3.f), Kit);
+		}
+		// Front: three rifle magazine pouches with the magazines showing, an admin pouch, a light.
+		for (int32 i = -1; i <= 1; ++i)
+		{
+			const FVector P = Belly + C.Fwd * 17.5f + C.Right * 8.5f * i + C.Up * 1.f;
+			Piece(C, Pouch, TEXT("spine_03"), P, Face, FVector(6.5f, 8.f, 12.f), Kit);
+			Piece(C, Box, TEXT("spine_03"), P + C.Up * 7.f - C.Fwd * 0.5f, Face, FVector(3.f, 6.5f, 3.f), Hard);
+		}
+		Piece(C, Pouch, TEXT("spine_05"), Chest + C.Fwd * 16.5f - C.Up * 2.f, Face, FVector(4.5f, 18.f, 9.f), Kit);
+		Piece(C, Box, TEXT("spine_05"), Chest + C.Fwd * 18.f + C.Right * 10.5f + C.Up * 4.f, Face, FVector(2.f, 3.f, 3.f), Cyan);
+		// Side: radio and its stub antenna; on the back of the left strap, the IFF strobe.
+		Piece(C, Pouch, TEXT("spine_04"), Belly + C.Right * -18.f - C.Fwd * 3.f + C.Up * 4.f, Face, FVector(7.f, 6.f, 15.f), Kit);
+		Rod(C, TEXT("spine_04"), Belly + C.Right * -18.f - C.Fwd * 4.f + C.Up * 12.f, Belly + C.Right * -19.f - C.Fwd * 6.f + C.Up * 30.f, 0.8f, Hard);
+		Piece(C, Box, TEXT("spine_05"), Chest - C.Fwd * 17.f - C.Right * 8.f + C.Up * 6.f, Face, FVector(3.f, 3.f, 2.f), Cyan);
+
+		// Pack, by role.
+		const FVector PackAt = Belly + C.Up * 9.f - C.Fwd * 24.f;
+		switch (Role)
+		{
+		case 1:	// medic: a pack marked with the cross, a cross armband
+			Piece(C, Pouch, TEXT("spine_04"), PackAt, Face, FVector(15.f, 27.f, 32.f), Kit);
+			Piece(C, Box, TEXT("spine_04"), PackAt - C.Fwd * 7.8f + C.Up * 4.f, Face, FVector(0.6f, 12.f, 12.f), Cloth(FLinearColor(0.8f, 0.8f, 0.76f)));
+			Piece(C, Box, TEXT("spine_04"), PackAt - C.Fwd * 8.2f + C.Up * 4.f, Face, FVector(0.6f, 9.f, 2.8f), Cloth(FLinearColor(0.6f, 0.03f, 0.02f)));
+			Piece(C, Box, TEXT("spine_04"), PackAt - C.Fwd * 8.2f + C.Up * 4.f, Face, FVector(0.6f, 2.8f, 9.f), Cloth(FLinearColor(0.6f, 0.03f, 0.02f)));
+			break;
+		case 2:	// radio operator: a hard manpack, a tall whip and a blinking link light
+			Piece(C, Box, TEXT("spine_04"), PackAt, Face, FVector(15.f, 26.f, 34.f), Painted(FLinearColor(0.09f, 0.1f, 0.07f), 0.5f));
+			Rod(C, TEXT("spine_04"), PackAt + C.Up * 16.f + C.Right * 9.f, PackAt + C.Up * 85.f + C.Right * 11.f - C.Fwd * 4.f, 0.7f, Hard);
+			Rod(C, TEXT("spine_04"), PackAt + C.Up * 16.f - C.Right * 9.f, PackAt + C.Up * 34.f - C.Right * 10.f, 1.5f, Hard);
+			Piece(C, Box, TEXT("spine_04"), PackAt - C.Fwd * 7.6f + C.Up * 12.f + C.Right * 8.f, Face, FVector(0.8f, 2.f, 2.f), Light(FLinearColor(0.2f, 1.f, 0.3f), 8.f));
+			break;
+		case 3:	// gunner: a heavy pack and a can of linked ammunition
+			Piece(C, Pouch, TEXT("spine_04"), PackAt - C.Fwd * 1.f, Face, FVector(18.f, 30.f, 37.f), Kit);
+			Piece(C, Box, TEXT("spine_03"), Belly + C.Right * 19.f - C.Fwd * 2.f - C.Up * 6.f, Face, FVector(12.f, 7.f, 10.f), Painted(FLinearColor(0.12f, 0.13f, 0.07f), 0.8f, 0.6f));
+			break;
+		default:	// rifleman: an assault pack with a hydration tube
+			Piece(C, Pouch, TEXT("spine_04"), PackAt, Face, FVector(14.f, 26.f, 31.f), Kit);
+			Rod(C, TEXT("spine_05"), PackAt + C.Up * 14.f + C.Right * 10.f, Chest + C.Fwd * 12.f + C.Right * 11.f + C.Up * 2.f, 1.2f, Black);
+			break;
+		}
+
+		// Belt, holster and dump pouch; arms and legs: gloves, elbow and knee pads, thigh pockets, boots.
+		Piece(C, Box, TEXT("pelvis"), Pelvis + C.Up * 7.f, Face, FVector(28.f, 34.f, 6.f), Coyote);
+		Piece(C, Pouch, TEXT("pelvis"), Pelvis - C.Fwd * 14.f + C.Up * 2.f, Face, FVector(8.f, 16.f, 10.f), Kit);
+		for (const TCHAR* S : { TEXT("_l"), TEXT("_r") })
+		{
+			const bool bRight = FCString::Strcmp(S, TEXT("_r")) == 0;
+			const float Out = bRight ? 1.f : -1.f;
+			const FString U = Side(TEXT("upperarm"), S), L = Side(TEXT("lowerarm"), S), H = Side(TEXT("hand"), S);
+			const FString T = Side(TEXT("thigh"), S), K = Side(TEXT("calf"), S), F = Side(TEXT("foot"), S);
+			const FVector Elbow = Bone(C, *L), Knee = Bone(C, *K), Foot = Bone(C, *F);
+			Piece(C, Ball, *H, Bone(C, *H) + C.Right * Out * 1.f, Face, FVector(10.f, 8.f, 10.f), Black);
+			Piece(C, Ball, *L, Elbow - C.Fwd * 2.f, Face, FVector(8.f, 8.f, 8.f), Hard);
+			LimbPart(C, Pouch, *U, *L, 0.35f, 7.f, 6.f, 1.2f, C.Right * Out * 6.f, Kit);	// sleeve pocket
+			Piece(C, Plate, *K, Knee + C.Fwd * 7.f + C.Up * 1.f, Face, FVector(5.f, 11.f, 12.f), Hard);
+			LimbPart(C, Pouch, *T, *K, 0.5f, 14.f, 11.f, 4.f, C.Right * Out * 8.f, Kit);	// cargo pocket
+			Piece(C, Box, *F, Foot + C.Fwd * 5.f - C.Up * 3.f, Face, FVector(28.f, 12.f, 13.f), Cloth(FLinearColor(0.07f, 0.055f, 0.04f)));
+			if (bRight)
+			{
+				LimbPart(C, Box, *T, *K, 0.3f, 18.f, 9.f, 5.f, C.Right * 11.f, Hard);	// the sidearm in its holster
+			}
+			if (!bRight && Role == 1)
+			{
+				LimbPart(C, Box, *U, *L, 0.4f, 7.f, 13.f, 13.5f, FVector::ZeroVector, Cloth(FLinearColor(0.8f, 0.8f, 0.76f)));
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------------------
+	// CINDER war-frames: military robots, painted graphite armour over a hydraulic endoskeleton, hazard markings
+	// ------------------------------------------------------------------------------------------------------------
+	void WarFrame(FCtx& C, int32 Role)
+	{
+		const FDVArmourMeshes& M = C.M;
+		UStaticMesh* Box = Pick(M.GearBox, M.Box);
+		UStaticMesh* Plate = Pick(M.Plate, M.Box);
+		UStaticMesh* Wedge = Pick(M.Wedge, M.Box);
+		UStaticMesh* Ball = Pick(M.Ball, M.Sphere);
+		const FVector Head = Bone(C, TEXT("head"));
+		const FVector Chest = Bone(C, TEXT("spine_05")), Belly = Bone(C, TEXT("spine_03")), Pelvis = Bone(C, TEXT("pelvis"));
+		const FVector Top = Head + C.Up * 6.f;
+		const FQuat Face = Facing(C), Back = Facing(C, 180.f);
+
+		const FSkin Armour = Painted(FLinearColor(0.032f, 0.036f, 0.04f), 0.7f);
+		const FSkin Hazard = Painted(FLinearColor(0.85f, 0.28f, 0.03f), 0.85f);
+		const FSkin Frame = Steel(FLinearColor(0.05f, 0.05f, 0.055f), 0.45f);
+		const FSkin Chrome = Steel(FLinearColor(0.55f, 0.56f, 0.58f), 0.18f);
+		const FSkin Red = Light(FLinearColor(1.f, 0.06f, 0.02f), 30.f);
+		const FSkin Amber = Light(FLinearColor(1.f, 0.45f, 0.05f), 18.f);
+
+		// Head: an armoured helm, a jaw plate, the optics that tell the models apart, neck pistons.
+		Piece(C, Wedge, TEXT("head"), Top + C.Up * 1.f, Face, FVector(25.f, 21.f, 25.f), Armour, true);
+		Piece(C, Box, TEXT("head"), Head + C.Fwd * 8.f - C.Up * 5.f, Face, FVector(9.f, 15.f, 8.f), Frame, true);
+		Piece(C, Box, TEXT("head"), Top + C.Up * 13.f, Face, FVector(20.f, 3.f, 4.f), Hazard, true);
+		switch (Role)
+		{
+		case 1:	// hunter: one big round eye and two amber range-finders
+			Piece(C, Ball, TEXT("head"), Top + C.Fwd * 12.f + C.Up * 1.f, Face, FVector(6.f, 8.f, 8.f), Red, true);
+			for (const float S : { -1.f, 1.f })
+			{
+				Piece(C, Ball, TEXT("head"), Top + C.Fwd * 11.f + C.Right * 7.f * S - C.Up * 3.f, Face, FVector(3.f, 3.f, 3.f), Amber, true);
+			}
+			break;
+		case 2:	// breacher: two stacked slits behind a cage
+			Piece(C, Box, TEXT("head"), Top + C.Fwd * 13.f + C.Up * 2.5f, Face, FVector(2.f, 17.f, 2.f), Red, true);
+			Piece(C, Box, TEXT("head"), Top + C.Fwd * 13.f - C.Up * 1.5f, Face, FVector(2.f, 14.f, 2.f), Red, true);
+			for (int32 i = -2; i <= 2; ++i)
+			{
+				Piece(C, Box, TEXT("head"), Top + C.Fwd * 14.5f + C.Right * 4.f * i, Face, FVector(1.f, 0.8f, 10.f), Frame, true);
+			}
+			break;
+		case 3:	// sentinel: three lenses in a triangle and a sensor mast
+			for (int32 i = 0; i < 3; ++i)
+			{
+				const float A = i * 2.f * PI / 3.f;
+				Piece(C, Ball, TEXT("head"), Top + C.Fwd * 12.f + C.Right * FMath::Sin(A) * 4.5f + C.Up * FMath::Cos(A) * 4.5f, Face, FVector(3.5f, 4.f, 4.f), Red, true);
+			}
+			Rod(C, TEXT("head"), Top + C.Up * 10.f - C.Fwd * 6.f, Top + C.Up * 34.f - C.Fwd * 10.f, 1.2f, Frame, true);
+			Piece(C, Ball, TEXT("head"), Top + C.Up * 35.f - C.Fwd * 10.f, Face, FVector(3.f, 3.f, 3.f), Amber, true);
+			break;
+		default:	// trooper: a wide visor slit
+			Piece(C, Box, TEXT("head"), Top + C.Fwd * 12.6f + C.Up * 1.f, Face, FVector(2.f, 19.f, 3.5f), Red, true);
+			break;
+		}
+		for (const float S : { -1.f, 1.f })
+		{
+			Rod(C, TEXT("neck_01"), Head + C.Right * 6.f * S - C.Up * 4.f - C.Fwd * 2.f, Chest + C.Right * 8.f * S + C.Up * 6.f - C.Fwd * 3.f, 2.f, Chrome);
+		}
+
+		// Torso: a curved chest plate with a hazard band and the glowing core behind a grille, armoured ribs, the
+		// back plate, and the power pack with two exhaust stacks.
+		const FVector Core = FMath::Lerp(Chest, Belly, 0.3f);
+		Piece(C, Plate, TEXT("spine_05"), Core + C.Fwd * 12.f, Face, FVector(13.f, 40.f, 35.f), Armour);
+		Piece(C, Box, TEXT("spine_05"), Core + C.Fwd * 17.5f + C.Up * 12.f, Face, FVector(2.f, 30.f, 3.f), Hazard);
+		Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("spine_05"), Core + C.Fwd * 18.f - C.Up * 3.f, FQuat(C.Right, HALF_PI) * Face, FVector(8.f, 8.f, 3.f), Red);
+		for (int32 i = -2; i <= 2; ++i)
+		{
+			Piece(C, Box, TEXT("spine_05"), Core + C.Fwd * 19.8f - C.Up * 3.f + C.Up * 1.6f * i, Face, FVector(1.f, 9.f, 0.6f), Frame);
+		}
+		for (int32 i = 0; i < 3; ++i)
+		{
+			Piece(C, Box, TEXT("spine_03"), Belly + C.Fwd * 11.f - C.Up * (5.f + i * 6.5f), Face, FVector(6.f, 25.f - i * 3.f, 4.5f), Frame);
+		}
+		Piece(C, Plate, TEXT("spine_05"), Core - C.Fwd * 13.f, Back, FVector(12.f, 36.f, 33.f), Armour);
+		Piece(C, Box, TEXT("spine_04"), Belly + C.Up * 12.f - C.Fwd * 25.f, Face, FVector(16.f, 28.f, 32.f), Frame);
+		for (const float S : { -1.f, 1.f })
+		{
+			Rod(C, TEXT("spine_04"), Belly + C.Up * 18.f - C.Fwd * 33.f + C.Right * 8.f * S, Belly + C.Up * 44.f - C.Fwd * 35.f + C.Right * 8.f * S, 6.f, Frame);
+			Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("spine_04"), Belly + C.Up * 44.5f - C.Fwd * 35.f + C.Right * 8.f * S, FQuat::Identity, FVector(4.5f, 4.5f, 1.f), Red);
+		}
+		Piece(C, Wedge, TEXT("pelvis"), Pelvis + C.Fwd * 9.f - C.Up * 3.f, FQuat(C.Right, PI) * Face, FVector(8.f, 26.f, 14.f), Armour);
+
+		// Limbs: angular pauldrons with a hazard stripe, hydraulic pistons along the upper arms and thighs, armoured
+		// forearms and shins, ball joints at elbow and knee, heavy feet.
+		for (const TCHAR* S : { TEXT("_l"), TEXT("_r") })
+		{
+			const float Out = FCString::Strcmp(S, TEXT("_r")) == 0 ? 1.f : -1.f;
+			const FString U = Side(TEXT("upperarm"), S), L = Side(TEXT("lowerarm"), S), H = Side(TEXT("hand"), S);
+			const FString T = Side(TEXT("thigh"), S), K = Side(TEXT("calf"), S), F = Side(TEXT("foot"), S);
+			const FVector Sh = Bone(C, *U), El = Bone(C, *L), Wr = Bone(C, *H), Hip = Bone(C, *T), Kn = Bone(C, *K), An = Bone(C, *F);
+			Piece(C, Wedge, *U, FMath::Lerp(Sh, El, 0.12f) + C.Up * 7.f, Along(C, Sh, El), FVector(18.f, 16.f, 12.f), Armour, true);
+			Piece(C, Box, *U, FMath::Lerp(Sh, El, 0.12f) + C.Up * 13.5f, Along(C, Sh, El), FVector(14.f, 2.f, 1.f), Hazard, true);
+			Rod(C, *U, FMath::Lerp(Sh, El, 0.25f) + C.Fwd * 5.f, FMath::Lerp(Sh, El, 0.95f) + C.Fwd * 5.f, 2.f, Chrome);
+			Piece(C, Ball, *L, El, Face, FVector(9.f, 9.f, 9.f), Frame);
+			LimbPart(C, Plate, *L, *H, 0.45f, 21.f, 11.f, 10.f, FVector::ZeroVector, Armour);
+			Piece(C, Ball, *H, Wr + (Wr - El).GetSafeNormal() * 5.f, Face, FVector(10.f, 9.f, 10.f), Frame);
+			LimbPart(C, Plate, *T, *K, 0.42f, 24.f, 16.f, 15.f, C.Fwd * 3.f, Armour);
+			Rod(C, *T, FMath::Lerp(Hip, Kn, 0.15f) + C.Right * Out * 9.f, FMath::Lerp(Hip, Kn, 0.9f) + C.Right * Out * 8.f, 2.5f, Chrome);
+			Piece(C, Ball, *K, Kn + C.Fwd * 3.f, Face, FVector(11.f, 11.f, 11.f), Frame);
+			LimbPart(C, Wedge, *K, *F, 0.45f, 26.f, 13.f, 15.f, C.Fwd * 2.f, Armour);
+			Piece(C, Box, *F, An + C.Fwd * 6.f - C.Up * 4.f, Face, FVector(30.f, 14.f, 10.f), Frame);
+			if (Role == 2 && Out < 0.f)
+			{
+				// The breacher's riot plate on its left forearm.
+				LimbPart(C, Plate, *L, *H, 0.5f, 52.f, 38.f, 5.f, C.Right * -8.f, Armour);
+				LimbPart(C, Box, *L, *H, 0.5f, 40.f, 3.f, 6.f, C.Right * -10.f + C.Up * 14.f, Hazard);
+			}
+		}
 	}
 }
 
 void DVArmour::Build(AActor* Owner, USkeletalMeshComponent* Body, EDVArmourStyle Style, const FLinearColor& Paint,
-	const FDVArmourMeshes& Meshes, TArray<UStaticMeshComponent*>& Parts, bool bHideHead)
+	const FDVArmourMeshes& Meshes, TArray<UStaticMeshComponent*>& Parts, bool bHideHead, int32 Variant)
 {
 	using namespace DVArmourParts;
 	for (UStaticMeshComponent* P : Parts)
@@ -129,119 +403,73 @@ void DVArmour::Build(AActor* Owner, USkeletalMeshComponent* Body, EDVArmourStyle
 	FCtx C{ Owner, Body, Meshes, Parts, bHideHead, Owner->GetActorForwardVector().GetSafeNormal2D(), Owner->GetActorRightVector().GetSafeNormal2D(), FVector::UpVector, {} };
 	BuildRefPose(C);
 	const FQuat Face = Facing(C);
-	const FVector Head = Bone(C, TEXT("head")), Neck = Bone(C, TEXT("neck_01"));
-	const FVector Chest = Bone(C, TEXT("spine_05")), Belly = Bone(C, TEXT("spine_03")), Pelvis = Bone(C, TEXT("pelvis"));
-	const FVector HeadTop = Head + C.Up * 6.f;	// the middle of the skull
-	const FLinearColor Dark(0.03f, 0.033f, 0.036f);
+	const FVector Head = Bone(C, TEXT("head"));
+	const FVector Chest = Bone(C, TEXT("spine_05")), Belly = Bone(C, TEXT("spine_03"));
+	const FVector HeadTop = Head + C.Up * 6.f;
+	const FSkin Dark = Steel(FLinearColor(0.03f, 0.033f, 0.036f), 0.5f);
 
 	switch (Style)
 	{
 	case EDVArmourStyle::Marine:
-	{
-		const FLinearColor Plate = Paint;
-		const FLinearColor Webbing(0.06f, 0.06f, 0.05f);
-		// Helmet: a rounded shell, a brow ridge, a cyan visor band, ear guards and a little comms boom.
-		Piece(C, Meshes.Sphere, TEXT("head"), HeadTop + C.Fwd * 1.5f, Face, FVector(27.f, 25.f, 24.f), Plate, 0.f, true);
-		Piece(C, Meshes.Box, TEXT("head"), HeadTop + C.Fwd * 11.f + C.Up * 2.f, Face, FVector(6.f, 22.f, 4.f), Plate * 0.8f, 0.f, true);
-		Piece(C, Meshes.Box, TEXT("head"), HeadTop + C.Fwd * 11.f - C.Up * 4.f, Face, FVector(3.f, 19.f, 6.f), FLinearColor(0.15f, 0.75f, 1.f), 6.f, true);
-		for (const float S : { -1.f, 1.f })
-		{
-			Piece(C, Meshes.Box, TEXT("head"), HeadTop + C.Right * 12.5f * S - C.Up * 4.f, Face, FVector(10.f, 3.f, 9.f), Dark, 0.f, true);
-		}
-		Piece(C, Meshes.Cylinder, TEXT("head"), HeadTop + C.Right * 13.f + C.Up * 8.f - C.Fwd * 3.f, FQuat::Identity, FVector(1.f, 1.f, 16.f), Dark, 0.f, true);
-		// Plate carrier: chest and back plates, a collar, three magazine pouches and a cyan unit light.
-		Piece(C, Meshes.Box, TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.35f) + C.Fwd * 13.f, Face, FVector(8.f, 34.f, 34.f), Plate);
-		Piece(C, Meshes.Box, TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.35f) - C.Fwd * 13.f, Face, FVector(8.f, 32.f, 32.f), Plate * 0.9f);
-		Piece(C, Meshes.Box, TEXT("spine_05"), Neck - C.Up * 2.f, Face, FVector(18.f, 26.f, 6.f), Webbing);
-		for (int32 i = -1; i <= 1; ++i)
-		{
-			Piece(C, Meshes.Box, TEXT("spine_03"), Belly + C.Fwd * 17.f + C.Right * 9.f * i - C.Up * 2.f, Face, FVector(6.f, 8.f, 11.f), Webbing);
-		}
-		Piece(C, Meshes.Box, TEXT("spine_05"), Chest + C.Fwd * 17.5f + C.Right * 9.f, Face, FVector(1.f, 4.f, 2.f), FLinearColor(0.2f, 0.7f, 1.f), 8.f);
-		// Pack with a whip antenna.
-		Piece(C, Meshes.Box, TEXT("spine_04"), Belly + C.Up * 8.f - C.Fwd * 25.f, Face, FVector(14.f, 28.f, 34.f), Webbing);
-		Piece(C, Meshes.Cylinder, TEXT("spine_04"), Belly + C.Up * 40.f - C.Fwd * 27.f + C.Right * 10.f, FQuat::Identity, FVector(0.8f, 0.8f, 50.f), Dark);
-		// Shoulders, belt, thigh and shin plates, knee pads.
-		for (const TCHAR* Side : { TEXT("_l"), TEXT("_r") })
-		{
-			const FString U = FString(TEXT("upperarm")) + Side, L = FString(TEXT("lowerarm")) + Side, T = FString(TEXT("thigh")) + Side, K = FString(TEXT("calf")) + Side, F = FString(TEXT("foot")) + Side;
-			const FVector Up = Bone(C, *U), Low = Bone(C, *L);
-			Piece(C, Meshes.Box, *U, FMath::Lerp(Up, Low, 0.15f) + C.Up * 5.f, Along(C, Up, Low), FVector(13.f, 12.f, 8.f), Plate, 0.f, true);
-			LimbPlate(C, *L, *(FString(TEXT("hand")) + Side), 0.45f, 18.f, 9.f, 9.f, FVector::ZeroVector, Webbing);
-			LimbPlate(C, *T, *K, 0.42f, 20.f, 15.f, 15.f, C.Fwd * 2.f, Plate);
-			const FVector Knee = Bone(C, *K);
-			Piece(C, Meshes.Sphere, *K, Knee + C.Fwd * 7.f, Face, FVector(9.f, 9.f, 8.f), Dark);
-			LimbPlate(C, *K, *F, 0.45f, 22.f, 11.f, 12.f, C.Fwd * 1.5f, Plate);
-		}
-		Piece(C, Meshes.Box, TEXT("pelvis"), Pelvis + C.Up * 6.f, Face, FVector(30.f, 34.f, 7.f), Webbing);
+		Marine(C, Paint, Variant & 3);
 		break;
-	}
 	case EDVArmourStyle::WarFrame:
-	{
-		const FLinearColor Chrome(0.02f, 0.02f, 0.022f);
-		const FLinearColor Red(1.f, 0.06f, 0.02f);
-		// Helm: angular, with a wide red optic slit, a crest and two sensor spikes.
-		Piece(C, Meshes.Box, TEXT("head"), HeadTop + C.Fwd * 1.f, Face, FVector(26.f, 22.f, 26.f), Chrome, 0.f, true);
-		Piece(C, Meshes.Box, TEXT("head"), HeadTop + C.Fwd * 13.5f + C.Up * 1.f, Face, FVector(2.f, 20.f, 3.5f), Red, 30.f, true);
-		Piece(C, Meshes.Box, TEXT("head"), HeadTop + C.Up * 14.f, Face, FVector(22.f, 4.f, 6.f), Chrome, 0.f, true);
-		for (const float S : { -1.f, 1.f })
-		{
-			Piece(C, Meshes.Cylinder, TEXT("head"), HeadTop + C.Right * 12.f * S + C.Up * 12.f - C.Fwd * 4.f,
-				FQuat(C.Fwd, FMath::DegreesToRadians(20.f * S)), FVector(1.2f, 1.2f, 22.f), Chrome, 0.f, true);
-		}
-		// Heavy chest with a glowing core, armoured abdomen ribs, twin exhaust vents on the back.
-		Piece(C, Meshes.Box, TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.3f) + C.Fwd * 12.f, Face, FVector(12.f, 40.f, 36.f), Chrome);
-		Piece(C, Meshes.Sphere, TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.3f) + C.Fwd * 18.f, Face, FVector(7.f, 7.f, 7.f), Red, 25.f);
-		for (int32 i = 0; i < 3; ++i)
-		{
-			Piece(C, Meshes.Box, TEXT("spine_03"), Belly + C.Fwd * 13.f - C.Up * (6.f + i * 7.f), Face, FVector(5.f, 26.f - i * 3.f, 4.f), Chrome);
-		}
-		Piece(C, Meshes.Box, TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.3f) - C.Fwd * 14.f, Face, FVector(12.f, 36.f, 34.f), Chrome);
-		for (const float S : { -1.f, 1.f })
-		{
-			Piece(C, Meshes.Cylinder, TEXT("spine_05"), Chest - C.Fwd * 22.f + C.Right * 9.f * S + C.Up * 6.f, FQuat::Identity, FVector(7.f, 7.f, 26.f), Dark);
-			Piece(C, Meshes.Cylinder, TEXT("spine_05"), Chest - C.Fwd * 22.f + C.Right * 9.f * S + C.Up * 19.5f, FQuat::Identity, FVector(5.f, 5.f, 1.f), Red, 12.f);
-		}
-		for (const TCHAR* Side : { TEXT("_l"), TEXT("_r") })
-		{
-			const FString U = FString(TEXT("upperarm")) + Side, L = FString(TEXT("lowerarm")) + Side, T = FString(TEXT("thigh")) + Side, K = FString(TEXT("calf")) + Side, F = FString(TEXT("foot")) + Side;
-			const FVector Up = Bone(C, *U), Low = Bone(C, *L);
-			// Big angular pauldrons with a red seam, forearm guards, armoured thighs and shins.
-			Piece(C, Meshes.Box, *U, FMath::Lerp(Up, Low, 0.15f) + C.Up * 6.f, Along(C, Up, Low), FVector(17.f, 15.f, 11.f), Chrome, 0.f, true);
-			Piece(C, Meshes.Box, *U, FMath::Lerp(Up, Low, 0.15f) + C.Up * 12.f, Along(C, Up, Low), FVector(15.f, 1.5f, 1.f), Red, 20.f, true);
-			LimbPlate(C, *L, *(FString(TEXT("hand")) + Side), 0.45f, 20.f, 11.f, 11.f, FVector::ZeroVector, Chrome);
-			LimbPlate(C, *T, *K, 0.45f, 24.f, 17.f, 17.f, C.Fwd * 2.f, Chrome);
-			LimbPlate(C, *K, *F, 0.45f, 26.f, 13.f, 14.f, C.Fwd * 1.5f, Chrome);
-		}
+		WarFrame(C, Variant & 3);
 		break;
-	}
 	case EDVArmourStyle::Clockwork:
 	{
-		const FLinearColor Brass(0.55f, 0.36f, 0.12f), Amber(1.f, 0.55f, 0.12f);
+		const FSkin Brass = Steel(FLinearColor(0.55f, 0.36f, 0.12f), 0.32f);
+		const FSkin Lamp = Light(FLinearColor(1.f, 0.55f, 0.12f), 12.f);
 		// A bell-shaped brass helmet with a brim, twin amber lenses and a little smokestack.
-		Piece(C, Meshes.Cylinder, TEXT("head"), HeadTop + C.Up * 2.f, FQuat::Identity, FVector(24.f, 24.f, 24.f), Brass, 0.f, true);
-		Piece(C, Meshes.Cylinder, TEXT("head"), HeadTop - C.Up * 9.f, FQuat::Identity, FVector(32.f, 32.f, 2.f), Brass * 0.8f, 0.f, true);
+		Piece(C, Pick(Meshes.Cyl, Meshes.Cylinder), TEXT("head"), HeadTop + C.Up * 2.f, FQuat::Identity, FVector(24.f, 24.f, 24.f), Brass, true);
+		Piece(C, Pick(Meshes.Cyl, Meshes.Cylinder), TEXT("head"), HeadTop - C.Up * 9.f, FQuat::Identity, FVector(32.f, 32.f, 2.f), Brass, true);
 		for (const float S : { -1.f, 1.f })
 		{
-			Piece(C, Meshes.Sphere, TEXT("head"), HeadTop + C.Fwd * 12.f + C.Right * 5.f * S, Face, FVector(4.f, 6.f, 6.f), Amber, 12.f, true);
+			Piece(C, Pick(Meshes.Ball, Meshes.Sphere), TEXT("head"), HeadTop + C.Fwd * 12.f + C.Right * 5.f * S, Face, FVector(4.f, 6.f, 6.f), Lamp, true);
 		}
-		Piece(C, Meshes.Cylinder, TEXT("head"), HeadTop + C.Up * 18.f - C.Fwd * 5.f, FQuat::Identity, FVector(4.f, 4.f, 12.f), Dark, 0.f, true);
-		Piece(C, Meshes.Box, TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.35f) + C.Fwd * 12.f, Face, FVector(8.f, 32.f, 34.f), Brass);
-		Piece(C, Meshes.Cylinder, TEXT("spine_04"), Belly + C.Up * 6.f - C.Fwd * 22.f, FQuat::Identity, FVector(22.f, 22.f, 36.f), Brass * 0.7f);
+		Piece(C, Pick(Meshes.Cyl, Meshes.Cylinder), TEXT("head"), HeadTop + C.Up * 18.f - C.Fwd * 5.f, FQuat::Identity, FVector(4.f, 4.f, 12.f), Dark, true);
+		Piece(C, Pick(Meshes.Plate, Meshes.Box), TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.35f) + C.Fwd * 12.f, Face, FVector(8.f, 32.f, 34.f), Brass);
+		Piece(C, Pick(Meshes.Cyl, Meshes.Cylinder), TEXT("spine_04"), Belly + C.Up * 6.f - C.Fwd * 22.f, FQuat::Identity, FVector(22.f, 22.f, 36.f), Steel(FLinearColor(0.38f, 0.25f, 0.09f), 0.4f));
 		break;
 	}
 	case EDVArmourStyle::Helper:
 	{
-		const FLinearColor Sage(0.3f, 0.55f, 0.42f), Rose(1.f, 0.42f, 0.7f), Cream(0.85f, 0.8f, 0.68f);
-		Piece(C, Meshes.Sphere, TEXT("head"), HeadTop, Face, FVector(30.f, 30.f, 28.f), Sage, 0.f, true);
+		const FSkin Sage = Painted(FLinearColor(0.3f, 0.55f, 0.42f), 0.15f, 0.f);
+		Piece(C, Pick(Meshes.Ball, Meshes.Sphere), TEXT("head"), HeadTop, Face, FVector(30.f, 30.f, 28.f), Sage, true);
 		for (const float S : { -1.f, 1.f })
 		{
-			Piece(C, Meshes.Sphere, TEXT("head"), HeadTop + C.Fwd * 13.f + C.Right * 6.f * S + C.Up * 1.f, Face, FVector(3.f, 5.f, 5.f), Rose, 8.f, true);
+			Piece(C, Pick(Meshes.Ball, Meshes.Sphere), TEXT("head"), HeadTop + C.Fwd * 13.f + C.Right * 6.f * S + C.Up * 1.f, Face, FVector(3.f, 5.f, 5.f), Light(FLinearColor(1.f, 0.42f, 0.7f), 8.f), true);
 		}
-		Piece(C, Meshes.Box, TEXT("spine_03"), Belly + C.Fwd * 14.f - C.Up * 4.f, Face, FVector(3.f, 30.f, 36.f), Cream);
+		Piece(C, Pick(Meshes.Pouch, Meshes.Box), TEXT("spine_03"), Belly + C.Fwd * 14.f - C.Up * 4.f, Face, FVector(3.f, 30.f, 36.f), Cloth(FLinearColor(0.85f, 0.8f, 0.68f)));
 		break;
 	}
 	}
+}
+
+bool DVArmour::SkinBody(USkeletalMeshComponent* Body, EDVArmourStyle Style, const FLinearColor& Paint, UMaterialInterface* Base)
+{
+	using namespace DVArmourParts;
+	if (!Body || !Base || !Base->GetName().Contains(TEXT("DVGear")))
+	{
+		return false;
+	}
+	FSkin Skin;
+	switch (Style)
+	{
+	case EDVArmourStyle::Marine: Skin = Cloth(Paint * 0.9f, true); break;	// camouflage fatigues
+	case EDVArmourStyle::WarFrame: Skin = Steel(FLinearColor(0.045f, 0.047f, 0.05f), 0.42f); Skin.Wear = 0.5f; break;	// the endoskeleton
+	case EDVArmourStyle::Clockwork: Skin = Steel(FLinearColor(0.32f, 0.21f, 0.08f), 0.38f); break;
+	case EDVArmourStyle::Helper: Skin = Painted(FLinearColor(0.78f, 0.74f, 0.64f), 0.1f, 0.f); break;
+	}
+	for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, Body))
+		{
+			ApplySkin(Mat, Skin, 6.f);
+			Body->SetMaterial(i, Mat);
+		}
+	}
+	return true;
 }
 
 void DVArmour::SetOptics(TArray<UStaticMeshComponent*>& Parts, bool bOn)
@@ -254,7 +482,16 @@ void DVArmour::SetOptics(TArray<UStaticMeshComponent*>& Parts, bool bOn)
 			{
 				FLinearColor Color;
 				Mat->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Color);
-				Mat->SetVectorParameterValue(TEXT("Emissive"), bOn ? Color * 20.f : FLinearColor::Black);
+				float Glow = 20.f;
+				for (const FName& Tag : P->ComponentTags)
+				{
+					FString Num;
+					if (Tag.ToString().Split(TEXT("DVGlow_"), nullptr, &Num))
+					{
+						Glow = FCString::Atof(*Num);
+					}
+				}
+				Mat->SetVectorParameterValue(TEXT("Emissive"), bOn ? Color * Glow : FLinearColor::Black);
 			}
 		}
 	}

@@ -373,6 +373,6 @@ void DVMenus::DrawTitle(AHUD* Hud, UCanvas* Canvas, ADVPlayerController* PC, con
 			Text(C, Info.ContinueSub, BX + BW, BY + C.S(14.f), Faint.CopyWithNewOpacity(In), DVUI::SmallFont(), 0.9f, false, true);
 		}
 	}
-	Text(C, TEXT("v0.40  |  Unreal Engine 5.8  |  Built in the open"), C.S(110.f), C.H - C.S(42.f), Faint.CopyWithNewOpacity(In), DVUI::SmallFont(), 0.85f);
+	Text(C, TEXT("v0.41  |  Unreal Engine 5.8  |  Built in the open"), C.S(110.f), C.H - C.S(42.f), Faint.CopyWithNewOpacity(In), DVUI::SmallFont(), 0.85f);
 	Text(C, TEXT("[LMB] Select"), C.W - C.S(110.f), C.H - C.S(42.f), Faint.CopyWithNewOpacity(In), DVUI::SmallFont(), 0.85f, false, true);
 }

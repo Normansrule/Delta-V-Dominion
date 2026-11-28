@@ -98,6 +98,19 @@ ADVSoldierCharacter::ADVSoldierCharacter(const FObjectInitializer& ObjectInitial
 	ArmourCylinder = KitCylinder.Object;
 	ArmourSphere = KitSphere.Object;
 	ArmourMaterial = GreyBoxMat.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GearMat(TEXT("/Game/Characters/Gear/M_DVGear_v2.M_DVGear_v2"));
+	GearMaterial = GearMat.Object;
+	{
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G0(TEXT("/Game/Characters/Gear/SM_Gear_Box.SM_Gear_Box"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G1(TEXT("/Game/Characters/Gear/SM_Gear_Pouch.SM_Gear_Pouch"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G2(TEXT("/Game/Characters/Gear/SM_Gear_Plate.SM_Gear_Plate"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G3(TEXT("/Game/Characters/Gear/SM_Gear_Helmet.SM_Gear_Helmet"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G4(TEXT("/Game/Characters/Gear/SM_Gear_Cyl.SM_Gear_Cyl"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G5(TEXT("/Game/Characters/Gear/SM_Gear_Wedge.SM_Gear_Wedge"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G6(TEXT("/Game/Characters/Gear/SM_Gear_Visor.SM_Gear_Visor"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G7(TEXT("/Game/Characters/Gear/SM_Gear_Ball.SM_Gear_Ball"));
+		GearMeshes = { G0.Object, G1.Object, G2.Object, G3.Object, G4.Object, G5.Object, G6.Object, G7.Object };
+	}
 
 	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
 	PlaceholderBody->SetupAttachment(GetCapsuleComponent());
@@ -190,7 +203,10 @@ void ADVSoldierCharacter::ApplyTeamAppearance()
 			GetMesh()->SetSkeletalMeshAsset(Wanted);
 		}
 	}
-	for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
+	// v0.41: the body itself wears the gear material (camouflage fatigues, a robot's endoskeleton) when it's built.
+	const EDVArmourStyle BodyStyle = TeamId == 1 ? EDVArmourStyle::Marine : bHelperBot ? EDVArmourStyle::Helper : bClockwork ? EDVArmourStyle::Clockwork : EDVArmourStyle::WarFrame;
+	const bool bSkinned = DVArmour::SkinBody(GetMesh(), BodyStyle, bFriendly && Look.bSet ? UDVProfileSubsystem::PaintColor(Look.Paint) : FriendlyPaint, GearMaterial);
+	for (int32 i = 0; i < (bSkinned ? 0 : GetMesh()->GetNumMaterials()); ++i)
 	{
 		if (UMaterialInstanceDynamic* Mat = GetMesh()->CreateAndSetMaterialInstanceDynamic(i))
 		{
@@ -249,12 +265,20 @@ void ADVSoldierCharacter::BuildArmour(const FLinearColor& Paint)
 		return;
 	}
 	const EDVArmourStyle Style = TeamId == 1 ? EDVArmourStyle::Marine : bHelperBot ? EDVArmourStyle::Helper : bClockwork ? EDVArmourStyle::Clockwork : EDVArmourStyle::WarFrame;
-	const FString Key = FString::Printf(TEXT("%d|%s|%s"), int32(Style), *Paint.ToString(), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+	const FString Key = FString::Printf(TEXT("%d|%s|%s|%s"), int32(Style), *Paint.ToString(), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()), *SoldierName);
 	if (Key != ArmourKey)
 	{
 		ArmourKey = Key;
 		TArray<UStaticMeshComponent*> Parts(ArmourParts);
-		DVArmour::Build(this, GetMesh(), Style, Paint, FDVArmourMeshes{ ArmourBox, ArmourSphere, ArmourCylinder, ArmourMaterial }, Parts, false);
+		FDVArmourMeshes Meshes{ ArmourBox, ArmourSphere, ArmourCylinder, GearMaterial ? GearMaterial.Get() : ArmourMaterial.Get() };
+		if (GearMaterial && GearMeshes.Num() == 8)
+		{
+			Meshes.GearBox = GearMeshes[0]; Meshes.Pouch = GearMeshes[1]; Meshes.Plate = GearMeshes[2]; Meshes.Helmet = GearMeshes[3];
+			Meshes.Cyl = GearMeshes[4]; Meshes.Wedge = GearMeshes[5]; Meshes.Visor = GearMeshes[6]; Meshes.Ball = GearMeshes[7];
+		}
+		// Roles (rifleman, medic, radio, gunner; trooper, hunter, breacher, sentinel) by name, so each soldier keeps theirs.
+		const int32 Variant = int32(GetTypeHash(SoldierName.IsEmpty() ? GetName() : SoldierName) % 4u);
+		DVArmour::Build(this, GetMesh(), Style, Paint, Meshes, Parts, false, Variant);
 		ArmourParts = Parts;
 		UpdateFirstPersonBody();
 	}
@@ -1275,6 +1299,33 @@ void ADVSoldierCharacter::Input_Dash()
 	if (UDVCharacterMovementComponent* Move = GetDVMovement(); Move && !bDowned)
 	{
 		Move->bWantsToBoost = true;	// on the ground this is a thruster dash
+	}
+}
+
+void ADVSoldierCharacter::Input_AimStarted()
+{
+	SetAiming(DVSettings::Get().bToggleAim ? !bIsAiming : true);
+}
+
+void ADVSoldierCharacter::Input_AimCompleted()
+{
+	if (!DVSettings::Get().bToggleAim)
+	{
+		SetAiming(false);
+	}
+}
+
+void ADVSoldierCharacter::Input_SprintStarted()
+{
+	const UDVCharacterMovementComponent* Move = GetDVMovement();
+	SetSprinting(DVSettings::Get().bToggleSprint && Move ? !Move->bWantsToSprint : true);
+}
+
+void ADVSoldierCharacter::Input_SprintCompleted()
+{
+	if (!DVSettings::Get().bToggleSprint)
+	{
+		SetSprinting(false);
 	}
 }
 

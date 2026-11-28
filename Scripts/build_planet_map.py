@@ -1253,10 +1253,142 @@ def container(label, x, y, yaw, material, mats, stacked=False):
 
 
 def jersey(label, x, y, yaw, mats):
+    """A cast concrete barrier with the real sloped profile (v0.41), and a reflective hazard band."""
     gz = ground(x, y)
-    block(label, (x, y, gz + 45), (300, 60, 90), mats["concrete"], yaw, folder="Barriers")
-    block(label + "_Top", (x, y, gz + 100), (300, 30, 20), mats["concrete"], yaw, folder="Barriers")
-    block(label + "_Stripe", (x, y, gz + 70), (302, 62, 12), mats["hazard"], yaw, folder="Barriers")
+    put(field_props()["jersey"], label, (x, y), (300, 62, 92), mats["concrete"], yaw, folder="Barriers")
+    block(label + "_Stripe", (x, y, gz + 62), (296, 34, 10), mats["hazard"], yaw, folder="Barriers")
+
+
+# --------------------------------------------------------------------------------------------
+# Field works (v0.41): real-world military kit with a sci-fi edge, shared by every world
+# --------------------------------------------------------------------------------------------
+# Sandbags, HESCO-style barrier cubes, steel drums, ammunition crates and properly profiled concrete barriers, generated
+# once as Nanite meshes (superellipsoids reshaped) into /Game/Environment/Props. They give every fortified position the
+# look of a place soldiers dug in, and they are all solid cover.
+
+PROPS = "/Game/Environment/Props"
+
+
+def _spow(v, e):
+    return math.copysign(abs(v) ** e, v)
+
+
+def prop_mesh(name, e1, e2, post=None, steps=(36, 48)):
+    path = PROPS + "/" + name
+    if lib.does_asset_exist(path) and not REBUILD:
+        return lib.load_asset(path)
+    dm = unreal.DynamicMesh()
+    gs.GeometryScript_Primitives.append_sphere_lat_long(dm, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(), 50.0, steps[0], steps[1])
+    _, positions, _ = gs.GeometryScript_MeshQueries.get_all_vertex_positions(dm, False)
+    pts = list(gs.GeometryScript_List.convert_vector_list_to_array(positions))
+    for i, p in enumerate(pts):
+        l = math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) or 1.0
+        nx, ny, nz = p.x / l, p.y / l, p.z / l
+        th, ph = math.atan2(ny, nx), math.asin(max(-1.0, min(1.0, nz)))
+        x = 50.0 * _spow(math.cos(ph), e1) * _spow(math.cos(th), e2)
+        y = 50.0 * _spow(math.cos(ph), e1) * _spow(math.sin(th), e2)
+        z = 50.0 * _spow(math.sin(ph), e1)
+        if post:
+            x, y, z = post(x, y, z)
+        pts[i] = unreal.Vector(x, y, z)
+    gs.GeometryScript_MeshEdits.set_all_mesh_vertex_positions(dm, gs.GeometryScript_List.convert_array_to_vector_list(pts))
+    recompute(dm)
+    if lib.does_asset_exist(path):
+        lib.delete_asset(path)
+    opts = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
+    opts.set_editor_property("enable_nanite", True)
+    opts.set_editor_property("enable_collision", True)
+    mesh, _ = gs.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(dm, path, opts)
+    body = mesh.get_editor_property("body_setup")
+    if body:
+        body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    lib.save_loaded_asset(mesh)
+    return mesh
+
+
+def _drum(x, y, z):
+    # Two rolling hoops pressed out of the shell, and a rim at each end.
+    r = 1.0 + 0.04 * (math.exp(-((z - 16.0) / 3.0) ** 2) + math.exp(-((z + 16.0) / 3.0) ** 2))
+    return x * r, y * r, z
+
+
+def _barrier(x, y, z):
+    # The New Jersey profile: a wide sloped foot, a steeper upper face, a narrow top.
+    t = (z + 50.0) / 100.0
+    w = 1.0 - 0.45 * min(1.0, t / 0.25) if t < 0.25 else 0.55 - 0.3 * (t - 0.25) / 0.75
+    return x, y * w, z
+
+
+def _sandbag(x, y, z):
+    return x, y, z * (0.75 + 0.25 * (1.0 - abs(x) / 50.0))     # sags toward the ends
+
+
+def field_props():
+    return {
+        "sandbag": prop_mesh("SM_Sandbag", 0.5, 0.28, _sandbag),
+        "hesco": prop_mesh("SM_BarrierCube", 0.16, 0.12),
+        "drum": prop_mesh("SM_Drum", 0.1, 1.0, _drum, steps=(48, 40)),
+        "crate": prop_mesh("SM_Crate", 0.1, 0.1),
+        "jersey": prop_mesh("SM_JerseyBarrier", 0.08, 0.1, _barrier),
+    }
+
+
+def put(mesh, label, centre, size, material, yaw=0.0, folder="FieldWorks"):
+    """Place a 100-unit prop mesh scaled to size (cm) sitting on the ground at centre (x, y) or (x, y, z)."""
+    x, y = centre[0], centre[1]
+    z = centre[2] if len(centre) > 2 else ground(x, y) + size[2] * 0.5 - 2.0
+    return place(mesh, label, (x, y, z), rot(yaw=yaw), (size[0] / 100.0, size[1] / 100.0, size[2] / 100.0), material, folder)
+
+
+def sandbag_wall(props, mats, label, x, y, yaw, length=360.0, courses=3, curve=0.0):
+    """Staggered courses of sandbags, optionally bowed into an arc (curve = metres of bow)."""
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    n = max(2, int(length // 62))
+    gz = ground(x, y)
+    for k in range(courses):
+        off = 31.0 if k % 2 else 0.0
+        for i in range(n - (k % 2)):
+            along = -length / 2 + 31.0 + i * 62.0 + off
+            bow = curve * 100.0 * (1.0 - (2.0 * along / length) ** 2)
+            px, py = x + c * along - s * bow, y + s * along + c * bow
+            put(props["sandbag"], "%s_%d_%d" % (label, k, i), (px, py, gz + 8.0 + k * 15.0), (64.0, 36.0, 17.0),
+                mats["sandbag"], yaw + random.uniform(-4, 4))
+
+
+def build_fieldworks(mats, bx, by):
+    """Dug-in positions round the compound and the landing zone: sandbag walls, barrier-cube lines, drum and crate
+    stacks, and the concrete barriers on the approach."""
+    props = field_props()
+    mats = dict(mats)
+    mats["sandbag"] = tinted("/Game/Building/Materials/MI_StdOpaque_Concrete", "MI_Sandbag", (0.36, 0.3, 0.2), metallic=0.0, roughness=1.0)
+    mats["hesco"] = tinted("/Game/Building/Materials/MI_StdOpaque_Concrete", "MI_BarrierFill", (0.42, 0.37, 0.27), metallic=0.0, roughness=0.95)
+    mats["drum_a"] = tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_DrumOlive", (0.12, 0.13, 0.06), metallic=0.3, roughness=0.6)
+    mats["drum_b"] = tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_DrumRust", (0.32, 0.1, 0.04), metallic=0.4, roughness=0.65)
+    mats["crate"] = tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_AmmoCrate", (0.13, 0.14, 0.08), metallic=0.25, roughness=0.6)
+    # Sandbag positions astride the compound's approaches.
+    for i, (x, y, yaw, curve) in enumerate(((bx - 1250, by + 650, 95, 0.6), (bx - 1250, by - 650, 85, -0.6), (bx - 500, by + 1250, 10, 0.4),
+                                            (bx - 500, by - 1250, -10, -0.4), (bx + 900, by + 300, 90, 0.0))):
+        sandbag_wall(props, mats, "Sandbags_%d" % i, x, y, yaw, length=random.uniform(320, 460), curve=curve)
+    # A line of barrier cubes across the north flank, two high at the corner.
+    for i in range(7):
+        x, y = bx - 200 + i * 108, by + 1700
+        put(props["hesco"], "BarrierCube_%d" % i, (x, y), (106, 106, 112), mats["hesco"], random.uniform(-2, 2))
+        if i in (0, 1):
+            put(props["hesco"], "BarrierCube_%d_top" % i, (x, y, ground(x, y) + 165), (104, 104, 108), mats["hesco"], random.uniform(-2, 2))
+    # Drums and ammunition crates by the bunker and at the landing zone, in loose groups.
+    for g, (gx, gy) in enumerate(((bx - 950, by + 200), (bx + 500, by - 900), (-4300, 1700), (-3600, -600))):
+        for k in range(random.randint(3, 6)):
+            ox, oy = random.uniform(-160, 160), random.uniform(-160, 160)
+            if random.random() < 0.55:
+                put(props["drum"], "Drum_%d_%d" % (g, k), (gx + ox, gy + oy), (58, 58, 88), mats["drum_a" if random.random() < 0.6 else "drum_b"], random.uniform(0, 360))
+            else:
+                put(props["crate"], "Crate_%d_%d" % (g, k), (gx + ox, gy + oy), (110, 55, 45), mats["crate"], random.uniform(0, 360))
+                if random.random() < 0.4:
+                    put(props["crate"], "Crate_%d_%d_top" % (g, k), (gx + ox, gy + oy, ground(gx + ox, gy + oy) + 66), (105, 52, 42), mats["crate"], random.uniform(0, 360))
+    # Concrete barriers in a chicane on the approach road.
+    for i, (x, y, yaw) in enumerate(((bx - 2100, by - 250, 90), (bx - 1900, by + 250, 90), (bx - 1700, by - 250, 90))):
+        put(props["jersey"], "Jersey_%d" % i, (x, y), (380, 60, 95), mats["concrete"], yaw)
+    log("field works placed")
 
 
 # --------------------------------------------------------------------------------------------
@@ -2827,6 +2959,7 @@ def build():
         floodlight("Flood_N", bx - 900, by + 900, 200, mats)
         floodlight("Flood_S", bx - 900, by - 900, 160, mats)
         floodlight("Flood_W", -200, 2300, 250, mats)
+        build_fieldworks(mats, bx, by)
 
     # --- Gameplay -----------------------------------------------------------------------
     start = (-2900, 300) if town else (-4300, 0)

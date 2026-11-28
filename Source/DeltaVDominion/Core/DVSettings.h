@@ -19,6 +19,8 @@ namespace DVSettings
 		float FOV = 90.f;
 		float Sensitivity = 1.f;
 		bool bInvertY = false;
+		bool bToggleAim = false;	// aim down sights: hold (default) or press to toggle
+		bool bToggleSprint = false;	// sprint: hold (default) or press to toggle
 		float Volume = 1.f;
 	};
 

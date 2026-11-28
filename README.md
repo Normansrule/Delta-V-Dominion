@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows%2064--bit-2ea44f?style=for-the-badge"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.40-blue?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.41-blue?style=for-the-badge">
   <img alt="Engine" src="https://img.shields.io/badge/Unreal%20Engine-5.8-black?style=for-the-badge">
 </p>
 
@@ -34,6 +34,29 @@ is designed in but not yet tested over two machines.
   <img src="docs/media/worlds_grid.jpg" width="720" alt="Four of the twenty worlds: a jungle, a glacier, a crystal field and an ocean of islands">
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
+
+### What's new in 0.41: soldiers and machines that look like they came from the real world
+
+<p align="center"><img src="docs/media/v041/characters.jpg" width="720" alt="An Accord marine in camouflage fatigues and a plate carrier beside a CINDER war-frame in graphite armour with hydraulic pistons and a red optic"></p>
+
+- **Real infantry kit.** Accord marines now wear printed four-colour camouflage fatigues in ripstop, and a plate
+  carrier with curved plates, a cummerbund, rifle magazine pouches with the magazines showing, an admin pouch and a
+  radio. They also have a covered high-cut helmet with rails, a night-vision mount and ear defenders, a balaclava,
+  gloves, knee and elbow pads, a holstered sidearm and boots. The near-future edge is a smoked AR visor with its
+  readout glowing along the bottom, an IFF strobe and suit lights.
+- **Four roles you can tell apart.** Each marine is a rifleman (assault pack and hydration tube), a medic (cross on
+  the pack and an armband), a radio operator (hard manpack, whip antenna, link light) or a gunner (heavy pack and an
+  ammunition can).
+- **War-frames as military robots.** CINDER's frames are graphite armour over a hydraulic endoskeleton. They have
+  chrome pistons along the arms, thighs and neck, a glowing core behind a grille, exhaust stacks and hazard markings.
+  There are four models: the trooper with a visor slit, the hunter with one big eye and range-finders, the breacher
+  with a caged double slit and a riot plate, and the sentinel with three lenses and a sensor mast.
+- **Weapons in a service finish:** black polymer and worn painted steel instead of white plastic.
+- **Field works on every fortified world.** The compounds have staggered sandbag walls, a line of barrier cubes,
+  steel drums and ammunition crates, and concrete barriers with the real sloped profile, and all of it is cover.
+- **Controls:** aim and sprint can each be hold or toggle (Settings, Controls).
+
+<p align="center"><img src="docs/media/v041/fieldworks.jpg" width="720" alt="A marine with an assault pack, with sandbag walls, drums and crates by the Red Tide compound behind"></p>
 
 ### What's new in 0.40: the graphics and interface overhaul
 
@@ -218,7 +241,7 @@ They're updated at each milestone with `python Scripts/make_progress_bars.py`.
 | Kestrel hub | <img src="docs/media/progress/kestrel.svg" width="260" alt="86%"> | Hangar, war table, armoury, lockers, memorial; fly home and launch out with no loading screen; the hangar remembers | Talking with the crew |
 | Towns and factions | <img src="docs/media/progress/towns.svg" width="260" alt="56%"> | Rook's Rest, Brasshaven's Valve Quarter, Hollyhock Vale, 6 factions with standing, 5 contracts, townsfolk who flee gunfire | Town hubs with contracts on the new worlds |
 | Co-op | <img src="docs/media/progress/coop.svg" width="260" alt="25%"> | Server-authoritative design, replicated combat and vehicles | Not yet played over two machines; sessions through Epic Online Services (EOS), Easy Anti-Cheat |
-| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="30%"> | Generated PBR surface library on every terrain, rock, building and vehicle; world coat (dust, snow, wet); grass; per-world grade; new HUD, title screen and menus; generated sounds | Sculpted character, vehicle and environment models; scanned textures; music |
+| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="38%"> | Realistic infantry kit (camo fatigues, plate carriers, helmets, 4 roles) and 4 war-frame robot models; field works props; generated PBR surface library on every terrain, rock, building and vehicle; world coat (dust, snow, wet); grass; per-world grade; new HUD, title screen and menus; generated sounds | Sculpted character, vehicle and environment models; scanned textures; music |
 | Campaign and story | <img src="docs/media/progress/campaign.svg" width="260" alt="32%"> | Story bible, mission intros, radio chatter, Acts I and II settings, all three Act IV cure worlds | Cinematics, Acts III and IV, the Static virus arc |
 
 ## Roadmap
@@ -242,6 +265,7 @@ They're updated at each milestone with `python Scripts/make_progress_bars.py`.
 - [x] Camera-relative vehicle controls: the mouse picks the direction, WASD moves relative to it
 - [x] Graphics overhaul: generated PBR surfaces, the world coat, grass, soft light and a grade per world (0.40)
 - [x] Title screen, pause menu and settings; a new HUD with a compass and damage arcs; two weapon slots (0.40)
+- [x] Character design: realistic marine kit with roles, war-frame robot models, field works (0.41)
 - [ ] Story missions with cinematic briefings
 - [ ] Real art pass: characters, war-frames, vehicles, environments, music
 
@@ -663,7 +687,7 @@ mouse and sound options.
 | Middle mouse | Squad: move or attack where you aim | Z / V | Squad: hold / regroup on me |
 | T / X | Squad: suppress / flank target | B / N / H | Orbital strike / supply drop / strafing run |
 | Tab | Galaxy map (after a mission) | K / Enter | Fly home / redeploy (Enter also buys at the quartermaster) |
-| Esc | Pause menu: settings, controls, restart, quit | 1 / 2 / wheel | Primary / secondary weapon / swap |
+| Esc | Pause menu: settings (aim/sprint hold or toggle), controls, restart, quit | 1 / 2 / wheel | Primary / secondary weapon / swap |
 | G | Throw a frag grenade | 1-4 | Customise your commander at the locker |
 | **Driving** | Mouse aims where you go, W toward it, A/D toward the left/right of your view, S back up, Space handbrake, LMB fire | **Flying** | WASD move relative to the camera, Space climb, Ctrl descend, G jet mode, C camera, X flares |
 
