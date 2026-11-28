@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows%2064--bit-2ea44f?style=for-the-badge"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.41-blue?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.42-blue?style=for-the-badge">
   <img alt="Engine" src="https://img.shields.io/badge/Unreal%20Engine-5.8-black?style=for-the-badge">
 </p>
 
@@ -34,6 +34,21 @@ is designed in but not yet tested over two machines.
   <img src="docs/media/worlds_grid.jpg" width="720" alt="Four of the twenty worlds: a jungle, a glacier, a crystal field and an ocean of islands">
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
+
+### What's new in 0.42: sculpted robots and a camera that feels the hits
+
+<p align="center"><img src="docs/media/v042/characters.jpg" width="720" alt="CINDER war-frames with sculpted armour (a hunter, a sentinel, one from behind) and an Accord marine in a right-sized helmet"></p>
+
+- **War-frames are no longer boxes.** Their armour is now sculpted: a V-shaped cuirass round the chest, a rounded
+  helm narrowing into a jaw with the optics in a dark faceplate, domed pauldrons and knee caps, and tapered shells on
+  every limb. Each piece is sized to the body underneath, so they read as tall, lean military androids. Hydraulic rams,
+  ball joints, the glowing core and the four models (trooper, hunter, breacher, sentinel) are all still there.
+- **Marine helmets fit.** The covered helmet, ear defenders, rails, night-vision mount and AR visor are smaller and
+  sit closer to the head.
+- **The camera feels the fight.** Taking hits, blasts going off near you (grenades, orbital strikes, a vehicle
+  cooking off) and heavy recoil shake the view. The shake is smooth, scales with the size of the knock, and settles
+  within a second.
+- **Calmer concrete:** sparse small air holes instead of a speckled pattern.
 
 ### What's new in 0.41: soldiers and machines that look like they came from the real world
 

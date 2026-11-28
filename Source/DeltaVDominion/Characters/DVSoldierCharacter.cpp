@@ -109,7 +109,11 @@ ADVSoldierCharacter::ADVSoldierCharacter(const FObjectInitializer& ObjectInitial
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> G5(TEXT("/Game/Characters/Gear/SM_Gear_Wedge.SM_Gear_Wedge"));
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> G6(TEXT("/Game/Characters/Gear/SM_Gear_Visor.SM_Gear_Visor"));
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> G7(TEXT("/Game/Characters/Gear/SM_Gear_Ball.SM_Gear_Ball"));
-		GearMeshes = { G0.Object, G1.Object, G2.Object, G3.Object, G4.Object, G5.Object, G6.Object, G7.Object };
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G8(TEXT("/Game/Characters/Gear/SM_Gear_Torso.SM_Gear_Torso"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G9(TEXT("/Game/Characters/Gear/SM_Gear_Limb.SM_Gear_Limb"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G10(TEXT("/Game/Characters/Gear/SM_Gear_Dome.SM_Gear_Dome"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> G11(TEXT("/Game/Characters/Gear/SM_Gear_Helm.SM_Gear_Helm"));
+		GearMeshes = { G0.Object, G1.Object, G2.Object, G3.Object, G4.Object, G5.Object, G6.Object, G7.Object, G8.Object, G9.Object, G10.Object, G11.Object };
 	}
 
 	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
@@ -271,10 +275,11 @@ void ADVSoldierCharacter::BuildArmour(const FLinearColor& Paint)
 		ArmourKey = Key;
 		TArray<UStaticMeshComponent*> Parts(ArmourParts);
 		FDVArmourMeshes Meshes{ ArmourBox, ArmourSphere, ArmourCylinder, GearMaterial ? GearMaterial.Get() : ArmourMaterial.Get() };
-		if (GearMaterial && GearMeshes.Num() == 8)
+		if (GearMaterial && GearMeshes.Num() == 12)
 		{
 			Meshes.GearBox = GearMeshes[0]; Meshes.Pouch = GearMeshes[1]; Meshes.Plate = GearMeshes[2]; Meshes.Helmet = GearMeshes[3];
 			Meshes.Cyl = GearMeshes[4]; Meshes.Wedge = GearMeshes[5]; Meshes.Visor = GearMeshes[6]; Meshes.Ball = GearMeshes[7];
+			Meshes.Torso = GearMeshes[8]; Meshes.Limb = GearMeshes[9]; Meshes.Dome = GearMeshes[10]; Meshes.Helm = GearMeshes[11];
 		}
 		// Roles (rifleman, medic, radio, gunner; trooper, hunter, breacher, sentinel) by name, so each soldier keeps theirs.
 		const int32 Variant = int32(GetTypeHash(SoldierName.IsEmpty() ? GetName() : SoldierName) % 4u);
@@ -680,6 +685,10 @@ void ADVSoldierCharacter::ServerSetLean_Implementation(float Amount)
 
 void ADVSoldierCharacter::ApplyRecoil(const FVector2D& Kick)
 {
+	if (ADVPlayerController* Shaker = Cast<ADVPlayerController>(Controller))
+	{
+		Shaker->AddTrauma(FMath::Clamp(Kick.Size() * 0.05f, 0.f, 0.25f));	// the breacher thumps, the SMG barely buzzes
+	}
 	if (Controller)
 	{
 		FRotator Rot = Controller->GetControlRotation();
@@ -706,6 +715,15 @@ void ADVSoldierCharacter::PlayWeaponMontage(UAnimMontage* Montage)
 void ADVSoldierCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	// Camera shake from the controller's trauma (v0.42): smooth noise, scaled by trauma squared, draining over a second.
+	if (ADVPlayerController* Shaker = IsLocallyControlled() ? Cast<ADVPlayerController>(Controller) : nullptr)
+	{
+		Shaker->Trauma = FMath::Max(0.f, Shaker->Trauma - DeltaSeconds * 1.3f);
+		const float T = Shaker->Trauma * Shaker->Trauma;
+		const float Time = GetWorld()->GetTimeSeconds() * 22.f;
+		FirstPersonCamera->SetRelativeRotation(FRotator(FMath::PerlinNoise1D(Time) * 3.5f * T, FMath::PerlinNoise1D(Time + 37.f) * 3.f * T, FMath::PerlinNoise1D(Time + 71.f) * 4.f * T));
+	}
 
 	// Footsteps: a step every stride on the ground, four takes so it never repeats, quieter when crouched, louder at a
 	// sprint. Played on every machine from replicated movement, so you hear the squad and the frames moving around you.

@@ -86,6 +86,31 @@ def wedge(x, y, z):
     return x * (1.0 - 0.35 * (z + 50.0) / 100.0), y * (1.0 - 0.15 * (z + 50.0) / 100.0), z
 
 
+def torso(x, y, z):
+    t = (z + 50.0) / 100.0      # 0 at the waist, 1 at the shoulders: a V-shaped cuirass
+    return x * (0.78 + 0.22 * t), y * (0.7 + 0.3 * t), z
+
+
+def limb(x, y, z):
+    t = (x + 50.0) / 100.0      # along the limb (X): tapers toward the far joint
+    k = 1.0 - 0.28 * t
+    return x, y * k, z * k
+
+
+def dome(x, y, z):
+    return x, y, max(z * 0.8, -6.0)    # a shallow shell: pauldrons, knee caps, the back of a helm
+
+
+def helm(x, y, z):
+    # A robot's head: a rounded skull narrowing into a jaw, the brow pushed forward over the optics.
+    if z < 0:
+        y *= 1.0 + z / 160.0
+        x *= 1.0 + z / 260.0
+    if z > 5 and x > 0:
+        x *= 1.06
+    return x, y, z
+
+
 def import_textures():
     root = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), "Art", "Surfaces")
     tasks = []
@@ -213,6 +238,10 @@ try:
     superquadric("SM_Gear_Wedge", 0.16, 0.16, wedge)
     superquadric("SM_Gear_Visor", 0.3, 0.2, visor)
     superquadric("SM_Gear_Ball", 1.0, 1.0)
+    superquadric("SM_Gear_Torso", 0.35, 0.32, torso, steps=(48, 64))
+    superquadric("SM_Gear_Limb", 0.45, 0.6, limb)
+    superquadric("SM_Gear_Dome", 0.6, 0.7, dome)
+    superquadric("SM_Gear_Helm", 0.55, 0.5, helm, steps=(48, 64))
     log("OK")
 finally:
     if "-quit" in sys.argv:

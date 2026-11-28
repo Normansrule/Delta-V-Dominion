@@ -259,13 +259,13 @@ def concrete(n=1024):
     x, y = grid(n)
     base = fbm(x, y, 8, 6, 121)
     p1, _, pid = worley(x, y, 150, 123)
-    pores = np.clip(1 - p1 / (0.18 + 0.15 * pid), 0, 1) * (pid > 0.55)
+    pores = np.clip(1 - p1 / (0.1 + 0.08 * pid), 0, 1) * (pid > 0.82)   # sparse, small air holes
     c1, c2, _ = worley(*warp(x, y, 4, 0.1, 125), 5, 127)
     cracks = np.clip(1 - (c2 - c1) * 40, 0, 1) * (fbm(x, y, 6, 3, 129) > 0.55)
     boards = (((y * 4) % 1.0) < 0.004).astype(float)       # a form-board joint every 75 cm
     stains = fbm(x, y, (10, 3), 5, 131)
     h = norm01(base * 0.3 - pores * 0.5 - cracks * 0.4 - boards * 0.3 + fbm(x, y, 200, 2, 133) * 0.1)
-    albedo = 0.5 + (base - 0.5) * 0.25 + (stains - 0.5) * 0.4 - pores * 0.2 - cracks * 0.2
+    albedo = 0.5 + (base - 0.5) * 0.25 + (stains - 0.5) * 0.4 - pores * 0.08 - cracks * 0.15
     rough = 0.9 - (stains - 0.5) * 0.1
     save("Concrete", np.clip(albedo, 0, 1), cavity_ao(h, 4), rough, h, 14.0)
 

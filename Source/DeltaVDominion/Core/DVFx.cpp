@@ -8,6 +8,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "UObject/Package.h"
 #include "Characters/DVSoldierCharacter.h"
+#include "Core/DVPlayerController.h"
 #include "Combat/DVCombatEffects.h"
 #include "DVGameplayTags.h"
 
@@ -105,6 +106,16 @@ void DVFx::Flash(UWorld* World, const FVector& Location, const FLinearColor& Col
 
 void DVFx::Explosion(UWorld* World, const FVector& Location, float Scale)
 {
+	// Nearby blasts rattle the local player's camera, more the closer and bigger they are.
+	if (World)
+	{
+		if (ADVPlayerController* Local = Cast<ADVPlayerController>(World->GetFirstPlayerController()); Local && Local->GetPawn())
+		{
+			const float Reach = 2600.f * FMath::Max(Scale, 0.3f);
+			const float Near = 1.f - FMath::Clamp(FVector::Dist(Local->GetPawn()->GetActorLocation(), Location) / Reach, 0.f, 1.f);
+			Local->AddTrauma(Near * Near * FMath::Clamp(Scale, 0.3f, 1.5f) * 0.9f);
+		}
+	}
 	if (Scale >= 0.9f)
 	{
 		DVSound::At(World, TEXT("SW_OrbitalImpact"), Location, 1.f, 2, 0.03f);

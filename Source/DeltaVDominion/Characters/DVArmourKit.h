@@ -35,6 +35,10 @@ struct FDVArmourMeshes
 	UStaticMesh* Wedge = nullptr;
 	UStaticMesh* Visor = nullptr;
 	UStaticMesh* Ball = nullptr;
+	UStaticMesh* Torso = nullptr;	// v0.42 sculpted shapes: a V-shaped cuirass, tapered limb shells, a shallow dome, a robot helm
+	UStaticMesh* Limb = nullptr;
+	UStaticMesh* Dome = nullptr;
+	UStaticMesh* Helm = nullptr;
 };
 
 /**

@@ -184,15 +184,15 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 		// Head: a balaclava, a covered high-cut helmet with rails and a night-vision mount, ear defenders, a boom mic,
 		// and a smoked AR visor with its readout glowing along the bottom edge.
 		Piece(C, Ball, TEXT("head"), Head + C.Up * 3.f + C.Fwd * 1.f, Face, FVector(21.f, 18.f, 25.f), Black, true);
-		Piece(C, Pick(M.Helmet, M.Sphere), TEXT("head"), Top + C.Up * 2.f - C.Fwd * 0.5f, Face, FVector(28.f, 25.f, 19.f), Camo, true);
+		Piece(C, Pick(M.Helmet, M.Sphere), TEXT("head"), Top + C.Up * 1.f - C.Fwd * 0.5f, Face, FVector(24.5f, 22.f, 16.5f), Camo, true);
 		for (const float S : { -1.f, 1.f })
 		{
-			Piece(C, Box, TEXT("head"), Top + C.Right * 12.6f * S + C.Up * 1.f, Face, FVector(13.f, 1.6f, 2.6f), Hard, true);
-			Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("head"), Top + C.Right * 11.5f * S - C.Up * 5.f, FQuat(C.Fwd, HALF_PI) * Face, FVector(7.5f, 7.5f, 4.f), Hard, true);
+			Piece(C, Box, TEXT("head"), Top + C.Right * 11.2f * S + C.Up * 0.f, Face, FVector(11.f, 1.4f, 2.2f), Hard, true);
+			Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("head"), Top + C.Right * 10.2f * S - C.Up * 5.5f, FQuat(C.Fwd, HALF_PI) * Face, FVector(6.5f, 6.5f, 3.5f), Hard, true);
 		}
-		Piece(C, Box, TEXT("head"), Top + C.Fwd * 12.5f + C.Up * 6.f, Face, FVector(3.f, 6.f, 4.f), Hard, true);
-		Piece(C, Pick(M.Visor, M.Box), TEXT("head"), Top + C.Fwd * 10.5f - C.Up * 4.5f, Face, FVector(6.f, 20.f, 7.f), Lens, true);
-		Piece(C, Box, TEXT("head"), Top + C.Fwd * 12.2f - C.Up * 7.6f, Face, FVector(0.6f, 14.f, 0.5f), Cyan, true);
+		Piece(C, Box, TEXT("head"), Top + C.Fwd * 11.f + C.Up * 4.5f, Face, FVector(2.5f, 5.f, 3.f), Hard, true);
+		Piece(C, Pick(M.Visor, M.Box), TEXT("head"), Top + C.Fwd * 9.5f - C.Up * 4.5f, Face, FVector(5.f, 17.f, 6.f), Lens, true);
+		Piece(C, Box, TEXT("head"), Top + C.Fwd * 11.f - C.Up * 7.f, Face, FVector(0.5f, 12.f, 0.4f), Cyan, true);
 		Rod(C, TEXT("head"), Top + C.Right * 12.f - C.Up * 6.f, Head + C.Fwd * 9.f + C.Right * 4.f - C.Up * 4.f, 0.7f, Hard, true);
 
 		// Plate carrier: curved front and back plates in a camo cover, cummerbund, shoulder straps.
@@ -276,15 +276,19 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 	// ------------------------------------------------------------------------------------------------------------
 	void WarFrame(FCtx& C, int32 Role)
 	{
+		// v0.42: sculpted rather than boxed. A V-shaped cuirass, a rounded helm with a jaw, domed pauldrons and knee
+		// caps, tapered limb shells, every piece sized to the body underneath so the silhouette stays humanoid.
 		const FDVArmourMeshes& M = C.M;
 		UStaticMesh* Box = Pick(M.GearBox, M.Box);
-		UStaticMesh* Plate = Pick(M.Plate, M.Box);
-		UStaticMesh* Wedge = Pick(M.Wedge, M.Box);
 		UStaticMesh* Ball = Pick(M.Ball, M.Sphere);
-		const FVector Head = Bone(C, TEXT("head"));
+		UStaticMesh* Limb = Pick(M.Limb, Pick(M.Plate, M.Box));
+		UStaticMesh* Dome = Pick(M.Dome, Pick(M.Plate, M.Box));
+		UStaticMesh* Torso = Pick(M.Torso, Pick(M.Plate, M.Box));
+		UStaticMesh* Helm = Pick(M.Helm, Pick(M.Wedge, M.Box));
+		const FVector Head = Bone(C, TEXT("head")), Neck = Bone(C, TEXT("neck_01"));
 		const FVector Chest = Bone(C, TEXT("spine_05")), Belly = Bone(C, TEXT("spine_03")), Pelvis = Bone(C, TEXT("pelvis"));
 		const FVector Top = Head + C.Up * 6.f;
-		const FQuat Face = Facing(C), Back = Facing(C, 180.f);
+		const FQuat Face = Facing(C);
 
 		const FSkin Armour = Painted(FLinearColor(0.032f, 0.036f, 0.04f), 0.7f);
 		const FSkin Hazard = Painted(FLinearColor(0.85f, 0.28f, 0.03f), 0.85f);
@@ -293,92 +297,97 @@ namespace DVArmourParts	// named: unity builds merge anonymous namespaces
 		const FSkin Red = Light(FLinearColor(1.f, 0.06f, 0.02f), 30.f);
 		const FSkin Amber = Light(FLinearColor(1.f, 0.45f, 0.05f), 18.f);
 
-		// Head: an armoured helm, a jaw plate, the optics that tell the models apart, neck pistons.
-		Piece(C, Wedge, TEXT("head"), Top + C.Up * 1.f, Face, FVector(25.f, 21.f, 25.f), Armour, true);
-		Piece(C, Box, TEXT("head"), Head + C.Fwd * 8.f - C.Up * 5.f, Face, FVector(9.f, 15.f, 8.f), Frame, true);
-		Piece(C, Box, TEXT("head"), Top + C.Up * 13.f, Face, FVector(20.f, 3.f, 4.f), Hazard, true);
+		// Head: the helm, a dark faceplate the optics sit in, and the optics that tell the models apart.
+		Piece(C, Helm, TEXT("head"), Top + C.Up * 0.5f - C.Fwd * 0.5f, Face, FVector(21.f, 18.f, 23.f), Armour, true);
+		Piece(C, Pick(M.Visor, M.Box), TEXT("head"), Top + C.Fwd * 8.f - C.Up * 1.f, Face, FVector(4.f, 15.f, 9.f), Frame, true);
+		Piece(C, Box, TEXT("head"), Top + C.Up * 11.5f - C.Fwd * 1.f, Face, FVector(14.f, 2.f, 2.f), Hazard, true);
 		switch (Role)
 		{
 		case 1:	// hunter: one big round eye and two amber range-finders
-			Piece(C, Ball, TEXT("head"), Top + C.Fwd * 12.f + C.Up * 1.f, Face, FVector(6.f, 8.f, 8.f), Red, true);
+			Piece(C, Ball, TEXT("head"), Top + C.Fwd * 10.5f, Face, FVector(4.f, 6.f, 6.f), Red, true);
 			for (const float S : { -1.f, 1.f })
 			{
-				Piece(C, Ball, TEXT("head"), Top + C.Fwd * 11.f + C.Right * 7.f * S - C.Up * 3.f, Face, FVector(3.f, 3.f, 3.f), Amber, true);
+				Piece(C, Ball, TEXT("head"), Top + C.Fwd * 10.f + C.Right * 5.5f * S - C.Up * 3.f, Face, FVector(2.f, 2.4f, 2.4f), Amber, true);
 			}
 			break;
 		case 2:	// breacher: two stacked slits behind a cage
-			Piece(C, Box, TEXT("head"), Top + C.Fwd * 13.f + C.Up * 2.5f, Face, FVector(2.f, 17.f, 2.f), Red, true);
-			Piece(C, Box, TEXT("head"), Top + C.Fwd * 13.f - C.Up * 1.5f, Face, FVector(2.f, 14.f, 2.f), Red, true);
+			Piece(C, Box, TEXT("head"), Top + C.Fwd * 10.2f + C.Up * 1.5f, Face, FVector(1.f, 12.f, 1.4f), Red, true);
+			Piece(C, Box, TEXT("head"), Top + C.Fwd * 10.2f - C.Up * 2.f, Face, FVector(1.f, 9.f, 1.4f), Red, true);
 			for (int32 i = -2; i <= 2; ++i)
 			{
-				Piece(C, Box, TEXT("head"), Top + C.Fwd * 14.5f + C.Right * 4.f * i, Face, FVector(1.f, 0.8f, 10.f), Frame, true);
+				Piece(C, Box, TEXT("head"), Top + C.Fwd * 11.4f + C.Right * 3.f * i, Face, FVector(0.8f, 0.6f, 9.f), Chrome, true);
 			}
 			break;
 		case 3:	// sentinel: three lenses in a triangle and a sensor mast
 			for (int32 i = 0; i < 3; ++i)
 			{
 				const float A = i * 2.f * PI / 3.f;
-				Piece(C, Ball, TEXT("head"), Top + C.Fwd * 12.f + C.Right * FMath::Sin(A) * 4.5f + C.Up * FMath::Cos(A) * 4.5f, Face, FVector(3.5f, 4.f, 4.f), Red, true);
+				Piece(C, Ball, TEXT("head"), Top + C.Fwd * 10.f + C.Right * FMath::Sin(A) * 3.5f + C.Up * FMath::Cos(A) * 3.5f, Face, FVector(2.5f, 3.f, 3.f), Red, true);
 			}
-			Rod(C, TEXT("head"), Top + C.Up * 10.f - C.Fwd * 6.f, Top + C.Up * 34.f - C.Fwd * 10.f, 1.2f, Frame, true);
-			Piece(C, Ball, TEXT("head"), Top + C.Up * 35.f - C.Fwd * 10.f, Face, FVector(3.f, 3.f, 3.f), Amber, true);
+			Rod(C, TEXT("head"), Top + C.Up * 9.f - C.Fwd * 6.f, Top + C.Up * 30.f - C.Fwd * 9.f, 0.9f, Frame, true);
+			Piece(C, Ball, TEXT("head"), Top + C.Up * 31.f - C.Fwd * 9.f, Face, FVector(2.5f, 2.5f, 2.5f), Amber, true);
 			break;
 		default:	// trooper: a wide visor slit
-			Piece(C, Box, TEXT("head"), Top + C.Fwd * 12.6f + C.Up * 1.f, Face, FVector(2.f, 19.f, 3.5f), Red, true);
+			Piece(C, Pick(M.Visor, M.Box), TEXT("head"), Top + C.Fwd * 9.f + C.Up * 0.5f, Face, FVector(2.f, 14.f, 2.6f), Red, true);
 			break;
 		}
 		for (const float S : { -1.f, 1.f })
 		{
-			Rod(C, TEXT("neck_01"), Head + C.Right * 6.f * S - C.Up * 4.f - C.Fwd * 2.f, Chest + C.Right * 8.f * S + C.Up * 6.f - C.Fwd * 3.f, 2.f, Chrome);
+			Rod(C, TEXT("neck_01"), Head + C.Right * 5.f * S - C.Up * 5.f - C.Fwd * 2.f, Chest + C.Right * 7.f * S + C.Up * 5.f - C.Fwd * 3.f, 1.4f, Chrome);
 		}
 
-		// Torso: a curved chest plate with a hazard band and the glowing core behind a grille, armoured ribs, the
-		// back plate, and the power pack with two exhaust stacks.
-		const FVector Core = FMath::Lerp(Chest, Belly, 0.3f);
-		Piece(C, Plate, TEXT("spine_05"), Core + C.Fwd * 12.f, Face, FVector(13.f, 40.f, 35.f), Armour);
-		Piece(C, Box, TEXT("spine_05"), Core + C.Fwd * 17.5f + C.Up * 12.f, Face, FVector(2.f, 30.f, 3.f), Hazard);
-		Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("spine_05"), Core + C.Fwd * 18.f - C.Up * 3.f, FQuat(C.Right, HALF_PI) * Face, FVector(8.f, 8.f, 3.f), Red);
+		// Torso: the cuirass round the chest, the glowing core behind a grille, hazard marks on the shoulders, ribs
+		// between cuirass and hips, a compact power pack with two exhaust stacks.
+		const FVector Core = FMath::Lerp(Chest, Belly, 0.4f);
+		Piece(C, Torso, TEXT("spine_05"), Core + C.Up * 2.f, Face, FVector(27.f, 38.f, 38.f), Armour);
+		Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("spine_05"), Core + C.Fwd * 13.4f + C.Up * 2.f, FQuat(C.Right, HALF_PI) * Face, FVector(6.f, 6.f, 1.6f), Red);
 		for (int32 i = -2; i <= 2; ++i)
 		{
-			Piece(C, Box, TEXT("spine_05"), Core + C.Fwd * 19.8f - C.Up * 3.f + C.Up * 1.6f * i, Face, FVector(1.f, 9.f, 0.6f), Frame);
+			Piece(C, Box, TEXT("spine_05"), Core + C.Fwd * 14.4f + C.Up * (2.f + 1.2f * i), Face, FVector(0.6f, 7.f, 0.45f), Frame);
+		}
+		for (const float S : { -1.f, 1.f })
+		{
+			Piece(C, Box, TEXT("spine_05"), Chest + C.Up * 10.f + C.Right * 11.f * S, Face, FVector(9.f, 6.f, 1.2f), Hazard);
 		}
 		for (int32 i = 0; i < 3; ++i)
 		{
-			Piece(C, Box, TEXT("spine_03"), Belly + C.Fwd * 11.f - C.Up * (5.f + i * 6.5f), Face, FVector(6.f, 25.f - i * 3.f, 4.5f), Frame);
+			Piece(C, Box, TEXT("spine_03"), Belly + C.Fwd * 7.f - C.Up * (6.f + i * 5.f), Face, FVector(10.f, 20.f - i * 2.f, 3.f), Frame);
 		}
-		Piece(C, Plate, TEXT("spine_05"), Core - C.Fwd * 13.f, Back, FVector(12.f, 36.f, 33.f), Armour);
-		Piece(C, Box, TEXT("spine_04"), Belly + C.Up * 12.f - C.Fwd * 25.f, Face, FVector(16.f, 28.f, 32.f), Frame);
+		Piece(C, Box, TEXT("spine_04"), Belly + C.Up * 14.f - C.Fwd * 20.f, Face, FVector(11.f, 22.f, 26.f), Frame);
 		for (const float S : { -1.f, 1.f })
 		{
-			Rod(C, TEXT("spine_04"), Belly + C.Up * 18.f - C.Fwd * 33.f + C.Right * 8.f * S, Belly + C.Up * 44.f - C.Fwd * 35.f + C.Right * 8.f * S, 6.f, Frame);
-			Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("spine_04"), Belly + C.Up * 44.5f - C.Fwd * 35.f + C.Right * 8.f * S, FQuat::Identity, FVector(4.5f, 4.5f, 1.f), Red);
+			Rod(C, TEXT("spine_04"), Belly + C.Up * 20.f - C.Fwd * 26.f + C.Right * 6.f * S, Belly + C.Up * 38.f - C.Fwd * 27.f + C.Right * 6.f * S, 4.f, Frame);
+			Piece(C, Pick(M.Cyl, M.Cylinder), TEXT("spine_04"), Belly + C.Up * 38.5f - C.Fwd * 27.f + C.Right * 6.f * S, FQuat::Identity, FVector(3.f, 3.f, 0.8f), Red);
 		}
-		Piece(C, Wedge, TEXT("pelvis"), Pelvis + C.Fwd * 9.f - C.Up * 3.f, FQuat(C.Right, PI) * Face, FVector(8.f, 26.f, 14.f), Armour);
+		Piece(C, Box, TEXT("pelvis"), Pelvis + C.Up * 3.f, Face, FVector(18.f, 28.f, 8.f), Frame);
+		Piece(C, Dome, TEXT("pelvis"), Pelvis + C.Fwd * 9.f - C.Up * 2.f, FRotationMatrix::MakeFromXZ(C.Up, C.Fwd).ToQuat(), FVector(12.f, 16.f, 5.f), Armour);
 
-		// Limbs: angular pauldrons with a hazard stripe, hydraulic pistons along the upper arms and thighs, armoured
-		// forearms and shins, ball joints at elbow and knee, heavy feet.
+		// Limbs: domed pauldrons, a hydraulic ram on each upper arm and thigh, tapered forearm and shin shells,
+		// ball joints at elbows and knees with domed caps, and flat feet.
 		for (const TCHAR* S : { TEXT("_l"), TEXT("_r") })
 		{
 			const float Out = FCString::Strcmp(S, TEXT("_r")) == 0 ? 1.f : -1.f;
 			const FString U = Side(TEXT("upperarm"), S), L = Side(TEXT("lowerarm"), S), H = Side(TEXT("hand"), S);
 			const FString T = Side(TEXT("thigh"), S), K = Side(TEXT("calf"), S), F = Side(TEXT("foot"), S);
 			const FVector Sh = Bone(C, *U), El = Bone(C, *L), Wr = Bone(C, *H), Hip = Bone(C, *T), Kn = Bone(C, *K), An = Bone(C, *F);
-			Piece(C, Wedge, *U, FMath::Lerp(Sh, El, 0.12f) + C.Up * 7.f, Along(C, Sh, El), FVector(18.f, 16.f, 12.f), Armour, true);
-			Piece(C, Box, *U, FMath::Lerp(Sh, El, 0.12f) + C.Up * 13.5f, Along(C, Sh, El), FVector(14.f, 2.f, 1.f), Hazard, true);
-			Rod(C, *U, FMath::Lerp(Sh, El, 0.25f) + C.Fwd * 5.f, FMath::Lerp(Sh, El, 0.95f) + C.Fwd * 5.f, 2.f, Chrome);
-			Piece(C, Ball, *L, El, Face, FVector(9.f, 9.f, 9.f), Frame);
-			LimbPart(C, Plate, *L, *H, 0.45f, 21.f, 11.f, 10.f, FVector::ZeroVector, Armour);
-			Piece(C, Ball, *H, Wr + (Wr - El).GetSafeNormal() * 5.f, Face, FVector(10.f, 9.f, 10.f), Frame);
-			LimbPart(C, Plate, *T, *K, 0.42f, 24.f, 16.f, 15.f, C.Fwd * 3.f, Armour);
-			Rod(C, *T, FMath::Lerp(Hip, Kn, 0.15f) + C.Right * Out * 9.f, FMath::Lerp(Hip, Kn, 0.9f) + C.Right * Out * 8.f, 2.5f, Chrome);
-			Piece(C, Ball, *K, Kn + C.Fwd * 3.f, Face, FVector(11.f, 11.f, 11.f), Frame);
-			LimbPart(C, Wedge, *K, *F, 0.45f, 26.f, 13.f, 15.f, C.Fwd * 2.f, Armour);
-			Piece(C, Box, *F, An + C.Fwd * 6.f - C.Up * 4.f, Face, FVector(30.f, 14.f, 10.f), Frame);
+			Piece(C, Dome, *U, Sh + C.Up * 4.f + C.Right * Out * 2.f, Face, FVector(15.f, 14.f, 9.f), Armour, true);
+			Piece(C, Box, *U, Sh + C.Up * 8.5f + C.Right * Out * 2.f, Face, FVector(10.f, 1.6f, 0.8f), Hazard, true);
+			LimbPart(C, Limb, *U, *L, 0.5f, 22.f, 9.f, 9.f, FVector::ZeroVector, Frame);
+			Rod(C, *U, FMath::Lerp(Sh, El, 0.2f) + C.Fwd * 5.f, FMath::Lerp(Sh, El, 0.95f) + C.Fwd * 4.f, 1.6f, Chrome);
+			Piece(C, Ball, *L, El, Face, FVector(7.5f, 7.5f, 7.5f), Frame);
+			LimbPart(C, Limb, *L, *H, 0.45f, 22.f, 10.f, 9.f, FVector::ZeroVector, Armour);
+			Piece(C, Ball, *H, Wr + (Wr - El).GetSafeNormal() * 4.f, Face, FVector(8.f, 7.f, 9.f), Frame);
+			LimbPart(C, Limb, *T, *K, 0.45f, 28.f, 15.f, 15.f, C.Fwd * 1.5f, Armour);
+			Rod(C, *T, FMath::Lerp(Hip, Kn, 0.15f) + C.Right * Out * 8.f, FMath::Lerp(Hip, Kn, 0.9f) + C.Right * Out * 7.f, 2.f, Chrome);
+			Piece(C, Ball, *K, Kn, Face, FVector(9.f, 9.f, 9.f), Frame);
+			Piece(C, Dome, *K, Kn + C.Fwd * 5.f, FRotationMatrix::MakeFromXZ(C.Up, C.Fwd).ToQuat(), FVector(10.f, 10.f, 6.f), Armour);
+			LimbPart(C, Limb, *K, *F, 0.45f, 30.f, 12.f, 12.f, C.Fwd * 1.5f, Armour);
+			Piece(C, Box, *F, An + C.Fwd * 6.f - C.Up * 4.f, Face, FVector(26.f, 11.f, 8.f), Frame);
 			if (Role == 2 && Out < 0.f)
 			{
 				// The breacher's riot plate on its left forearm.
-				LimbPart(C, Plate, *L, *H, 0.5f, 52.f, 38.f, 5.f, C.Right * -8.f, Armour);
-				LimbPart(C, Box, *L, *H, 0.5f, 40.f, 3.f, 6.f, C.Right * -10.f + C.Up * 14.f, Hazard);
+				LimbPart(C, Pick(M.Plate, M.Box), *L, *H, 0.5f, 48.f, 34.f, 4.f, C.Right * -7.f, Armour);
+				LimbPart(C, Box, *L, *H, 0.5f, 36.f, 2.f, 5.f, C.Right * -9.f + C.Up * 12.f, Hazard);
 			}
 		}
 	}

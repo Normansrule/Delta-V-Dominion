@@ -239,6 +239,10 @@ public:
 	const TArray<FDamageArc>& GetDamageArcs() const { return DamageArcs; }
 	UFUNCTION(Client, Unreliable) void ClientDamageTaken(FVector_NetQuantize From, float Amount);
 	TArray<FDamageArc> DamageArcs;
+	/** v0.42: camera shake as "trauma" (0-1): hits, nearby blasts and heavy recoil add to it, it drains in about a
+	 *  second, and the first-person camera shakes by its square (small knocks barely register, big ones rattle). */
+	float Trauma = 0.f;
+	void AddTrauma(float Amount) { Trauma = FMath::Clamp(Trauma + Amount, 0.f, 1.f); }
 	bool IsMemorialOpen() const { return bShowMemorial; }
 	bool IsLockerOpen() const { return bShowLocker; }
 	double GetArmouryTime() const { return ArmouryTime; }

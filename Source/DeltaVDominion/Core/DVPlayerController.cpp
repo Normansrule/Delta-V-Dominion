@@ -402,6 +402,7 @@ void ADVPlayerController::ClientDamageTaken_Implementation(FVector_NetQuantize F
 		DamageArcs.RemoveAt(0);
 	}
 	DamageArcs.Add({ FVector(From), Now, Amount });
+	AddTrauma(FMath::Clamp(Amount / 60.f, 0.12f, 0.5f));
 }
 
 void ADVPlayerController::ClientHitConfirmed_Implementation(bool bKill, bool bHeadshot)
