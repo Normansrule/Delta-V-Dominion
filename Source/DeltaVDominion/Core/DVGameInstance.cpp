@@ -1,6 +1,7 @@
 #include "Core/DVGameInstance.h"
 #include "AbilitySystemGlobals.h"
 #include "Core/DVMissions.h"
+#include "Core/DVSettings.h"
 #include "Engine/Engine.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Misc/CommandLine.h"
@@ -15,9 +16,7 @@ void UDVGameInstance::Init()
 
 	// The game is built to be seen at its best: every scalability group at Cinematic (Lumen and shadow quality, view
 	// distance, textures, effects, foliage, post). -DVLowQuality drops to Epic for slower machines.
-	if (UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
-	{
-		Settings->SetOverallScalabilityLevel(FParse::Param(FCommandLine::Get(), TEXT("DVLowQuality")) ? 3 : 4);
-		Settings->ApplySettings(false);
-	}
+	// v0.40: the settings screen can change that (and the rest of DVSettings); its saved choices apply here.
+	DVSettings::Load();
+	DVSettings::Apply();
 }

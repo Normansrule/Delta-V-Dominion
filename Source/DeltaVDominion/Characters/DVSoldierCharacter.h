@@ -88,6 +88,13 @@ public:
 
 	// --- Combat -------------------------------------------------------------
 	UFUNCTION(BlueprintPure, Category = "Soldier") ADVWeaponBase* GetCurrentWeapon() const { return CurrentWeapon; }
+	// Two weapon slots (v0.40): the one in your hands and one on your back. 1 and 2 pick, the mouse wheel swaps.
+	// The weapon actor stays the same; a swap re-arms it with the other profile and the rounds that one had left.
+	const UDVWeaponData* GetHolsteredWeapon() const { return HolsteredWeapon; }
+	int32 GetActiveSlot() const { return ActiveSlot; }
+	double GetLastSwapTime() const { return LastSwapTime; }
+	void SelectWeaponSlot(int32 Slot);
+	UFUNCTION(Server, Reliable) void ServerSwapWeapon();
 	/** Server: swap the carried weapon's profile (armoury), with a full magazine and reserve. */
 	void EquipWeaponData(UDVWeaponData* Data);
 	UFUNCTION(BlueprintPure, Category = "Soldier") bool IsAiming() const { return bIsAiming; }
@@ -198,6 +205,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> OrderFlankAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> MeleeAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> GrenadeAction;
+	UPROPERTY() TObjectPtr<UInputAction> PrimaryAction;
+	UPROPERTY() TObjectPtr<UInputAction> SecondaryAction;
+	UPROPERTY() TObjectPtr<UInputAction> SwapAction;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<UCameraComponent> FirstPersonCamera;
@@ -218,6 +228,14 @@ protected:
 	UPROPERTY() TObjectPtr<UDVAttributeSet> AttributeSet;
 
 	UPROPERTY(ReplicatedUsing = OnRep_CurrentWeapon) TObjectPtr<ADVWeaponBase> CurrentWeapon;
+	UPROPERTY(Replicated) TObjectPtr<UDVWeaponData> HolsteredWeapon;
+	UPROPERTY(ReplicatedUsing = OnRep_ActiveSlot) int32 ActiveSlot = 0;
+	UFUNCTION() void OnRep_ActiveSlot();
+	int32 HolsteredMag = -1;		// server: rounds the holstered weapon had left (-1 = a fresh one)
+	int32 HolsteredReserve = -1;
+	double LastSwapTime = -100.0;
+	/** Gives a player their secondary: the Halberd breacher, or the Kite SMG if the breacher is already in hand. */
+	void PickSecondary();
 	UPROPERTY(Replicated) FGuid RosterId;
 	UPROPERTY(Replicated) FString SoldierName;
 	UPROPERTY(Replicated) bool bIsAiming = false;
@@ -282,6 +300,9 @@ private:
 	void Input_LeanRight() { if (bIsAiming || LeanAmount > 0.5f) { SetLean(LeanAmount > 0.5f ? 0.f : 1.f); } }	// shares E with "use": leans only while aiming
 	void Input_Melee();
 	void Input_Grenade();
+	void Input_Primary() { SelectWeaponSlot(0); }
+	void Input_Secondary() { SelectWeaponSlot(1); }
+	void Input_Swap() { SelectWeaponSlot(1 - ActiveSlot); }
 	void Input_OrderMove();
 	void Input_OrderHold();
 	void Input_OrderRegroup();

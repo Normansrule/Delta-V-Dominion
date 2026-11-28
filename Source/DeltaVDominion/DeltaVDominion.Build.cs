@@ -33,7 +33,9 @@ public class DeltaVDominion : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"OnlineSubsystem",
-			"OnlineSubsystemUtils"
+			"OnlineSubsystemUtils",
+			"Slate",
+			"SlateCore"
 		});
 	}
 }

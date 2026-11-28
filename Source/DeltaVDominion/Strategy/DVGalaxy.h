@@ -62,6 +62,20 @@ public:
 	UFUNCTION(Exec)
 	void DVLaunchOperation(int32 Index, float Delay = 0.f);
 
+	// The title screen (v0.40): shown the first time the galaxy opens in a session, and again on Esc.
+	bool bTitle = false;
+	double TitleOpenedAt = 0.0;
+	virtual void ToggleControls() override;
+	virtual void CloseMenu() override;
+	virtual void HandleMenuAction(int32 Action) override;
+	virtual bool ShouldPauseForMenu() const override { return false; }
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	/** Capture / tests: "DVTitle 1|0" shows or hides the title screen. */
+	UFUNCTION(Exec)
+	void DVTitle(int32 bShow);
+	/** Where CONTINUE goes: the campaign's frontier (first story operation not yet won). False if the campaign is done. */
+	bool FindContinue(ADVStarSystem*& OutSystem, int32& OutOperation, FString& OutMapKey) const;
+
 	ADVStarSystem* GetSelected() const { return Selected.Get(); }
 	ADVStarSystem* GetHovered() const { return Hovered.Get(); }
 	const TArray<TWeakObjectPtr<ADVStarSystem>>& GetSystems() const { return Systems; }

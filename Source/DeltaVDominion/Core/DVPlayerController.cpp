@@ -18,6 +18,8 @@
 #include "Core/DVProfileSubsystem.h"
 #include "Core/DVRosterSubsystem.h"
 #include "Combat/DVLoadouts.h"
+#include "Core/DVSettings.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Combat/DVWeaponData.h"
 #include "Engine/GameInstance.h"
 #include "Vehicles/DVGroundVehicle.h"
@@ -241,19 +243,95 @@ void ADVPlayerController::ToggleControls()
 		ListeningFor = -1;	// Esc cancels a rebind first
 		return;
 	}
-	bControlsOpen = !bControlsOpen;
-	bShowMouseCursor = bControlsOpen;
-	if (bControlsOpen)
+	if (!bControlsOpen)
 	{
-		SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+		OpenMenu(PagePause);
+	}
+	else if (MenuPage != MenuHome && MenuHome != PageNone)
+	{
+		OpenMenu(MenuHome);	// Esc steps back a page
 	}
 	else
 	{
-		SetInputMode(FInputModeGameOnly());
+		CloseMenu();
 	}
-	if (GetNetMode() == NM_Standalone && !FParse::Param(FCommandLine::Get(), TEXT("DVQuitAfterCapture")))	// captures run on timers, which a pause would stop
+}
+
+void ADVPlayerController::OpenMenu(uint8 Page)
+{
+	const bool bWasOpen = bControlsOpen;
+	MenuPage = Page;
+	bControlsOpen = Page != PageNone;
+	ListeningFor = -1;
+	if (!bControlsOpen)
 	{
-		SetPause(bControlsOpen);
+		CloseMenu();
+		return;
+	}
+	DVSound::UI(GetWorld(), TEXT("SW_UIClick"), 0.5f);
+	if (!bWasOpen)
+	{
+		bShowMouseCursor = true;
+		SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+		if (ShouldPauseForMenu() && GetNetMode() == NM_Standalone && !FParse::Param(FCommandLine::Get(), TEXT("DVQuitAfterCapture")))	// captures run on timers, which a pause would stop
+		{
+			SetPause(true);
+		}
+	}
+}
+
+void ADVPlayerController::CloseMenu()
+{
+	const bool bWasOpen = bControlsOpen;
+	bControlsOpen = false;
+	MenuPage = PageNone;
+	ListeningFor = -1;
+	if (bWasOpen)
+	{
+		bShowMouseCursor = false;
+		SetInputMode(FInputModeGameOnly());
+		if (GetNetMode() == NM_Standalone)
+		{
+			SetPause(false);
+		}
+	}
+}
+
+void ADVPlayerController::HandleMenuAction(int32 Action)
+{
+	if (Action >= 1000)
+	{
+		DVSettings::Step((Action - 1000) / 2, (Action % 2) ? 1 : -1);
+		return;
+	}
+	if (Action >= 0)
+	{
+		ListeningFor = Action;
+		return;
+	}
+	switch (Action)
+	{
+	case DVMenuAction::ResetControls: DVControls::ResetAll(); RebindAll(); break;
+	case DVMenuAction::ResetSettings: DVSettings::ResetAll(); break;
+	case DVMenuAction::Back: if (MenuPage != MenuHome && MenuHome != PageNone) { OpenMenu(MenuHome); } else { CloseMenu(); } break;
+	case DVMenuAction::Resume: CloseMenu(); break;
+	case DVMenuAction::Settings: OpenMenu(PageSettings); break;
+	case DVMenuAction::Controls: OpenMenu(PageControls); break;
+	case DVMenuAction::Restart:
+		CloseMenu();
+		if (GetNetMode() == NM_Standalone)
+		{
+			RestartLevel();	// the same operation and mission, from the top
+		}
+		break;
+	case DVMenuAction::Galaxy:
+		CloseMenu();
+		UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Maps/Galaxy")));
+		break;
+	case DVMenuAction::Quit:
+		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+		break;
+	default: break;
 	}
 }
 
@@ -280,19 +358,7 @@ bool ADVPlayerController::InputKey(const FInputKeyEventArgs& Params)
 				if (Row.Key.IsInside(FVector2D(MX, MY)))
 				{
 					DVSound::UI(GetWorld(), TEXT("SW_UIConfirm"), 0.6f);
-					if (Row.Value == -2)
-					{
-						DVControls::ResetAll();
-						RebindAll();
-					}
-					else if (Row.Value == -3)
-					{
-						ToggleControls();
-					}
-					else
-					{
-						ListeningFor = Row.Value;
-					}
+					HandleMenuAction(Row.Value);
 					return true;
 				}
 			}
@@ -325,6 +391,17 @@ void ADVPlayerController::ServerRequestRedeploy_Implementation()
 	{
 		GM->RequestRedeploy();
 	}
+}
+
+void ADVPlayerController::ClientDamageTaken_Implementation(FVector_NetQuantize From, float Amount)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	DamageArcs.RemoveAll([Now](const FDamageArc& A) { return Now - A.Time > 1.6; });
+	if (DamageArcs.Num() >= 6)
+	{
+		DamageArcs.RemoveAt(0);
+	}
+	DamageArcs.Add({ FVector(From), Now, Amount });
 }
 
 void ADVPlayerController::ClientHitConfirmed_Implementation(bool bKill, bool bHeadshot)

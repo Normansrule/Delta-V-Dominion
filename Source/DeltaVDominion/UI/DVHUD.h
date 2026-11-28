@@ -66,7 +66,10 @@ private:
 	/** Points of interest nearby, and the operation's challenges in a line under the objective. */
 	void DrawPoints(const ADVGameState* GS, float BelowY);
 	void DrawGameHUD();
-	void DrawControlsMenu();
+	/** v0.40: a heading strip across the top with the objective, extraction, squadmates and points of interest on it. */
+	void DrawCompass(const APawn* Viewer);
+	/** v0.40: red arcs round the crosshair pointing at whoever just hit you. */
+	void DrawDamageArcs();
 	void DrawQuartermaster();
 	void BindOrders(ADVSoldierCharacter* Soldier);
 

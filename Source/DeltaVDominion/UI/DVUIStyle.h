@@ -12,6 +12,21 @@ class UFont;
  */
 namespace DVUI
 {
+	/**
+	 * The HUD's typefaces (v0.40): Roboto Medium for body text, Bold Condensed for numbers, prompts and titles (the
+	 * military-console look), Black for the title screen and Light for subtitles. Loaded at runtime from
+	 * Content/UI/Fonts, sized like the engine fonts they replace so every layout keeps its metrics.
+	 */
+	enum class EFace : uint8 { Body, Strong, Heavy, Light };
+	DELTAVDOMINION_API UFont* Font(EFace Face);
+	inline UFont* SmallFont() { return Font(EFace::Body); }
+	inline UFont* MediumFont() { return Font(EFace::Strong); }
+	inline UFont* LargeFont() { return Font(EFace::Strong); }
+	/** The heavy face is rasterised this many times larger, so title-size text stays sharp: divide its scale by it. */
+	constexpr float HeavyScale = 4.f;
+	inline UFont* HeavyFont() { return Font(EFace::Heavy); }
+	inline UFont* LightFont() { return Font(EFace::Light); }
+
 	struct FStyle
 	{
 		float Pixel = 1.f;			// one design pixel at the current UI scale

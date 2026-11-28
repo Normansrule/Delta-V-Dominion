@@ -30,6 +30,8 @@ public:
 
 	/** Server: set data (nullptr = class defaults) and fill ammo. */
 	void InitializeWeapon(UDVWeaponData* InData);
+	/** Server: restore a magazine and reserve (a weapon coming out of the holster keeps the rounds it went in with). */
+	void SetAmmo(int32 InMag, int32 InReserve) { check(HasAuthority()); AmmoInMag = InMag; ReserveAmmo = InReserve; }
 
 	/** Attach to the right mesh for this machine (first-person arms for the local player, body otherwise). */
 	void AttachToSoldier(ADVSoldierCharacter* Soldier);

@@ -70,6 +70,17 @@ void UDVAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 		const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetEffectContext();
 		const bool bKilled = GetHealth() <= 0.f;
 
+		// Damage arcs for the victim, if a player took it (v0.40): pointing back at where it came from.
+		if (const APawn* VictimPawn = Cast<APawn>(GetOwningActor()))
+		{
+			if (ADVPlayerController* VictimPC = Cast<ADVPlayerController>(VictimPawn->GetController()))
+			{
+				const AActor* Source = Context.GetOriginalInstigator() ? Context.GetOriginalInstigator() : Context.GetEffectCauser();
+				const FVector From = Context.HasOrigin() ? Context.GetOrigin() : Source ? Source->GetActorLocation() : VictimPawn->GetActorLocation() + VictimPawn->GetActorForwardVector() * 100.f;
+				VictimPC->ClientDamageTaken(From, Damage);
+			}
+		}
+
 		// Hit marker for the shooter, if a player fired it.
 		if (const APawn* ShooterPawn = Cast<APawn>(Context.GetOriginalInstigator()))
 		{

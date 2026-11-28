@@ -4,6 +4,13 @@
 #include "GameFramework/PlayerController.h"
 #include "DVPlayerController.generated.h"
 
+/** Menu buttons' action ids (negative, so they never collide with an EDVInput row). */
+namespace DVMenuAction
+{
+	constexpr int32 ResetControls = -2, Back = -3, Resume = -10, Settings = -11, Controls = -12, Restart = -13, Galaxy = -14,
+		Quit = -15, ResetSettings = -16, Continue = -30, Operations = -31, Kestrel = -32;
+}
+
 /** Player controller. Extension point for the command wheel, HUD and anti-cheat hooks. */
 UCLASS()
 class DELTAVDOMINION_API ADVPlayerController : public APlayerController
@@ -11,14 +18,31 @@ class DELTAVDOMINION_API ADVPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
-	// The controls screen (Esc): every binding, click one and press a key to rebind it.
-	bool bControlsOpen = false;
+	// The pause menu (Esc, v0.40): Resume, Settings, Controls, Restart, the galaxy map, Quit. Controls lists every
+	// binding (click one and press a key to rebind it); Settings steps graphics, view, mouse and audio options.
+	bool bControlsOpen = false;	// any menu page is open (the name predates the pause menu)
+	enum EMenuPage : uint8 { PageNone = 0, PagePause, PageSettings, PageControls };
+	uint8 MenuPage = PageNone;
+	/** Page Back returns to (the pause menu in a mission, the title screen on the galaxy map). */
+	uint8 MenuHome = PagePause;
 	int32 ListeningFor = -1;	// EDVInput being rebound, or -1
-	TArray<TPair<FBox2D, int32>> ControlRows;	// filled by the HUD each frame: row box -> EDVInput (-2 = reset all, -3 = close)
-	void ToggleControls();
-	/** Tests / capture: "DVControlsMenu" opens the controls screen. */
+	/** Filled by the HUD each frame: button box -> action. 0.. = rebind that EDVInput; negative ids are DVMenuAction;
+	 *  1000 + Row * 2 + (0 left, 1 right) steps a settings row. */
+	TArray<TPair<FBox2D, int32>> ControlRows;
+	/** Settings row under the mouse this frame (the HUD shows its help line), or -1. */
+	int32 HoverRow = -1;
+	virtual void ToggleControls();
+	void OpenMenu(uint8 Page);
+	virtual void CloseMenu();
+	/** Whether opening a menu pauses the game (the galaxy map keeps turning behind its menus). */
+	virtual bool ShouldPauseForMenu() const { return true; }
+	/** A menu button was clicked. Galaxy and title-screen controllers add their own actions. */
+	virtual void HandleMenuAction(int32 Action);
+	/** Tests / capture: "DVControlsMenu" opens the controls screen, "DVMenu N" any page (1 pause, 2 settings, 3 controls). */
 	UFUNCTION(Exec)
-	void DVControlsMenu() { ToggleControls(); }
+	void DVControlsMenu() { OpenMenu(PageControls); }
+	UFUNCTION(Exec)
+	void DVMenu(int32 Page) { if (Page <= 0) { CloseMenu(); } else { OpenMenu(uint8(Page)); } }
 	void RebindAll();
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
@@ -210,6 +234,11 @@ public:
 	void ClientHitConfirmed(bool bKill, bool bHeadshot);
 
 	double GetLastHitTime() const { return LastHitTime; }
+	/** v0.40: where the last few hits on you came from, for the HUD's damage arcs. */
+	struct FDamageArc { FVector From; double Time; float Amount; };
+	const TArray<FDamageArc>& GetDamageArcs() const { return DamageArcs; }
+	UFUNCTION(Client, Unreliable) void ClientDamageTaken(FVector_NetQuantize From, float Amount);
+	TArray<FDamageArc> DamageArcs;
 	bool IsMemorialOpen() const { return bShowMemorial; }
 	bool IsLockerOpen() const { return bShowLocker; }
 	double GetArmouryTime() const { return ArmouryTime; }

@@ -1,6 +1,10 @@
 #include "UI/DVUIStyle.h"
 #include "GameFramework/HUD.h"
 #include "Engine/Font.h"
+#include "Engine/Engine.h"
+#include "Fonts/CompositeFont.h"
+#include "Misc/Paths.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace DVUIStyleImpl	// named: unity builds merge anonymous namespaces
 {
@@ -53,6 +57,33 @@ namespace DVUIStyleImpl	// named: unity builds merge anonymous namespaces
 		OutH = H;
 		return FMath::Max(W + 14.f * S.Pixel, H + 6.f * S.Pixel);
 	}
+}
+
+UFont* DVUI::Font(EFace Face)
+{
+	static TStrongObjectPtr<UFont> Cache[4];
+	TStrongObjectPtr<UFont>& Slot = Cache[int32(Face)];
+	if (Slot.IsValid())
+	{
+		return Slot.Get();
+	}
+	UFont* Like = Face == EFace::Body || Face == EFace::Light ? GEngine->GetSmallFont() : Face == EFace::Heavy ? GEngine->GetLargeFont() : GEngine->GetMediumFont();
+	static const TCHAR* Files[4] = { TEXT("Roboto-Medium.ttf"), TEXT("Roboto-BoldCondensed.ttf"), TEXT("Roboto-Black.ttf"), TEXT("Roboto-Light.ttf") };
+	const FString Path = FPaths::ProjectContentDir() / TEXT("UI/Fonts") / Files[int32(Face)];
+	if (!FPaths::FileExists(Path))
+	{
+		return Like;	// a build without the font files keeps the engine's
+	}
+	UFont* F = NewObject<UFont>(GetTransientPackage(), NAME_None, RF_Transient);
+	F->FontCacheType = EFontCacheType::Runtime;
+	F->LegacyFontSize = Like && Like->FontCacheType == EFontCacheType::Runtime ? Like->LegacyFontSize : 16;
+	if (Face == EFace::Heavy)
+	{
+		F->LegacyFontSize = FMath::RoundToInt(F->LegacyFontSize * HeavyScale);
+	}
+	F->GetMutableInternalCompositeFont().DefaultTypeface.Fonts.Add(FTypefaceEntry(TEXT("Regular"), Path, EFontHinting::Default, EFontLoadingPolicy::LazyLoad));
+	Slot.Reset(F);
+	return F;
 }
 
 float DVUI::RichWidth(AHUD* Hud, const FStyle& Style, const FString& Str, UFont* Font)

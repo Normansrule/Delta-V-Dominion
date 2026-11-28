@@ -1,5 +1,6 @@
 #include "UI/DVHUD.h"
 #include "UI/DVUIStyle.h"
+#include "UI/DVMenus.h"
 #include "Core/DVControls.h"
 #include "Core/DVSpace.h"
 #include "Core/DVWeather.h"
@@ -109,8 +110,16 @@ static FString OrderName(EDVSquadOrder Order)
 
 void ADVHUD::DrawHUD()
 {
-	DrawGameHUD();
-	DrawControlsMenu();
+	const ADVPlayerController* MenuPC = Cast<ADVPlayerController>(PlayerOwner);
+	if (!MenuPC || !MenuPC->bControlsOpen)
+	{
+		DrawGameHUD();	// a menu page replaces the HUD rather than piling on top of it
+	}
+	else
+	{
+		Super::DrawHUD();
+	}
+	DVMenus::Draw(this, Canvas, Cast<ADVPlayerController>(PlayerOwner));	// the pause menu, settings and controls sit over it
 }
 
 void ADVHUD::DrawGameHUD()
@@ -150,6 +159,7 @@ void ADVHUD::DrawGameHUD()
 			return;
 		}
 		DrawVehicle(OwningPawn);
+		DrawCompass(OwningPawn);
 		DrawSquad(nullptr);
 		DrawObjective(GS);
 		DrawKillFeed(GS);
@@ -177,6 +187,8 @@ void ADVHUD::DrawGameHUD()
 		DrawSuppression(Soldier);
 		DrawCrosshair(Soldier);
 		DrawHitMarker();
+		DrawDamageArcs();
+		DrawCompass(Soldier);
 		DrawVitals(Soldier);
 		DrawThrusters(Soldier);
 		DrawAmmo(Soldier);
@@ -310,7 +322,8 @@ void ADVHUD::DrawVitals(const ADVSoldierCharacter* Soldier)
 	}
 	const float X = S(40.f);
 	const float Y = Canvas->ClipY - S(118.f);
-	DrawRect(DVHudColors::Panel, X - S(14.f), Y - S(14.f), S(360.f), S(92.f));
+	// v0.40: a glass plate with a lit spine, the number set in condensed figures, health as ten cells.
+	DVUI::Panel(this, DVUI::FStyle{ UIScale, 1.3f * UIScale }, X - S(14.f), Y - S(14.f), S(370.f), S(92.f), DVHudColors::Health);
 
 	const float Health = Attr->GetHealth();
 	const float MaxHealth = FMath::Max(1.f, Attr->GetMaxHealth());
@@ -343,17 +356,44 @@ void ADVHUD::DrawVitals(const ADVSoldierCharacter* Soldier)
 	const float Pulse = bCritical ? 0.5f + 0.5f * FMath::Cos(float(Now) * 2.f * PI) : Fraction < 0.5f ? FMath::Max(0.f, FMath::Cos(float(Now) * PI * 0.5f) * 4.f - 3.f) : 0.f;
 	const FLinearColor HealthColor = bCritical ? FMath::Lerp(DVHudColors::Hostile, FLinearColor::White, 0.35f * Pulse)
 		: Fraction < 0.5f ? FMath::Lerp(DVHudColors::Warn, FLinearColor::White, 0.3f * Pulse) : DVHudColors::Health;
-	Text(FString::Printf(TEXT("%d"), FMath::CeilToInt(Health)), X, Y - S(4.f), HealthColor, GEngine->GetLargeFont(), DVType::Display);
-	Text(TEXT("Health"), X + S(70.f), Y + S(4.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
-	const float BX = X + S(70.f), BY = Y + S(26.f), BW = S(250.f), BH = S(8.f);
-	DrawRect(DVHudColors::Track, BX, BY, BW, BH);
-	DrawRect(FLinearColor(1.f, 0.85f, 0.8f, 0.55f), BX, BY, BW * FMath::Clamp(GhostHealth / MaxHealth, 0.f, 1.f), BH);	// the ghost of what you just lost
+	Text(FString::Printf(TEXT("%d"), FMath::CeilToInt(Health)), X - S(2.f), Y - S(10.f), HealthColor, DVUI::LargeFont(), DVType::Display * 1.15f);
+	Text(TEXT("H E A L T H"), X + S(84.f), Y - S(2.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption * 0.85f);
+
+	// Ten cells with hairline gaps; the ghost of what you just lost lingers pale over the cells it emptied.
+	const float BX = X + S(84.f), BY = Y + S(22.f), BW = S(256.f), BH = S(12.f);
+	const int32 Cells = 10;
+	const float Gap = S(3.f), CW = (BW - Gap * (Cells - 1)) / Cells;
 	const bool bFlash = Now - LastDropTime < 0.12;
-	DrawRect(bFlash ? FLinearColor::White : HealthColor, BX, BY, BW * FMath::Clamp(Fraction, 0.f, 1.f), BH);
+	const float Ghost = FMath::Clamp(GhostHealth / MaxHealth, 0.f, 1.f) * Cells;
+	const float Live = FMath::Clamp(Fraction, 0.f, 1.f) * Cells;
+	for (int32 i = 0; i < Cells; ++i)
+	{
+		const float CX0 = BX + i * (CW + Gap);
+		DrawRect(DVHudColors::Track, CX0, BY, CW, BH);
+		const float G = FMath::Clamp(Ghost - i, 0.f, 1.f);
+		if (G > 0.f)
+		{
+			DrawRect(FLinearColor(1.f, 0.85f, 0.8f, 0.5f), CX0, BY, CW * G, BH);
+		}
+		const float L = FMath::Clamp(Live - i, 0.f, 1.f);
+		if (L > 0.f)
+		{
+			DrawRect(bFlash ? FLinearColor::White : HealthColor, CX0, BY, CW * L, BH);
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.18f), CX0, BY, CW * L, FMath::Max(1.f, S(2.f)));	// a lit top edge
+		}
+	}
 	DrawLowHealth(Fraction);
 
-	Text(TEXT("Armour"), X + S(70.f), Y + S(40.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
-	Bar(X + S(70.f), Y + S(60.f), S(250.f), S(5.f), Attr->GetArmor() / 100.f, DVHudColors::Armor);
+	// Armour: five thin cyan cells under the health, the suit's plates.
+	Text(TEXT("A R M O U R"), X + S(84.f), Y + S(42.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption * 0.8f);
+	const float Armour = FMath::Clamp(Attr->GetArmor() / 80.f, 0.f, 1.f) * 5.f;
+	const float AW = (BW - S(3.f) * 4) / 5.f;
+	for (int32 i = 0; i < 5; ++i)
+	{
+		const float AX = BX + i * (AW + S(3.f));
+		DrawRect(DVHudColors::Track, AX, Y + S(64.f), AW, S(5.f));
+		DrawRect(DVHudColors::Armor, AX, Y + S(64.f), AW * FMath::Clamp(Armour - i, 0.f, 1.f), S(5.f));
+	}
 }
 
 void ADVHUD::DrawAmmo(const ADVSoldierCharacter* Soldier)
@@ -366,34 +406,63 @@ void ADVHUD::DrawAmmo(const ADVSoldierCharacter* Soldier)
 	const UDVWeaponData* Data = Weapon->GetData();
 	const float Right = Canvas->ClipX - S(40.f);
 	const float Y = Canvas->ClipY - S(118.f);
-	DrawRect(DVHudColors::Panel, Right - S(300.f), Y - S(14.f), S(314.f), S(92.f));
+	DVUI::Panel(this, DVUI::FStyle{ UIScale, 1.3f * UIScale }, Right - S(356.f), Y - S(14.f), S(370.f), S(92.f), DVHudColors::Accent);
 
+	// v0.40: both weapon slots, the one in your hands lit, the holstered one dim, each with its key.
 	const FString WeaponName = Data->DisplayName.IsEmpty() ? TEXT("M9 BASTION") : Data->DisplayName.ToString().ToUpper();
-	Text(WeaponName, Right, Y + S(44.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, false, true);
+	const UDVWeaponData* Holstered = Soldier->GetHolsteredWeapon();
+	const int32 Active = Soldier->GetActiveSlot();
+	FString Slots = FString::Printf(TEXT("[%s] %s"), *DVControls::Label(Active == 0 ? EDVInput::WeaponPrimary : EDVInput::WeaponSecondary), *WeaponName);
+	Text(Slots, Right, Y + S(48.f), DVHudColors::Text, DVUI::SmallFont(), DVType::Body * 0.95f, false, true);
+	if (Holstered)
+	{
+		const FString Other = Holstered->DisplayName.ToString().ToUpper();
+		Text(FString::Printf(TEXT("[%s] %s"), *DVControls::Label(Active == 0 ? EDVInput::WeaponSecondary : EDVInput::WeaponPrimary), *Other), Right - S(342.f), Y + S(48.f),
+			DVHudColors::A(DVHudColors::Faded, 0.9f), DVUI::SmallFont(), DVType::Body * 0.85f);
+	}
 
 	if (Data->bUsesHeat)
 	{
 		const float Heat = FMath::Clamp(Weapon->GetHeat(), 0.f, 1.f);	// 0..1
 		const FLinearColor Color = Weapon->IsOverheated() ? DVHudColors::Hostile : Heat > 0.7f ? DVHudColors::Warn : DVHudColors::Text;
 		Text(Weapon->IsOverheated() ? TEXT("OVERHEATED") : FString::Printf(TEXT("HEAT %d%%"), FMath::RoundToInt(Heat * 100.f)),
-			Right, Y - S(2.f), Color, GEngine->GetLargeFont(), DVType::Title, false, true);
+			Right, Y - S(6.f), Color, DVUI::LargeFont(), DVType::Title * 1.2f, false, true);
 		Bar(Right - S(250.f), Y + S(36.f), S(250.f), S(5.f), Heat, Color);
-		return;
 	}
-
-	Text(FString::Printf(TEXT("%s  FRAG x%d"), *DVControls::Cap(EDVInput::Grenade), Soldier->Grenades), Right - S(300.f) + S(14.f), Y + S(44.f),
-		Soldier->Grenades > 0 ? DVHudColors::Text : DVHudColors::Faded, GEngine->GetSmallFont(), DVType::Body);
-	const int32 Mag = Weapon->GetAmmoInMag();
-	const bool bLow = Mag <= Data->MagazineSize / 4;
-	const FString Reserve = FString::Printf(TEXT(" / %d"), Weapon->GetReserveAmmo());
-	float ReserveW = 0.f, ReserveH = 0.f;
-	GetTextSize(Reserve, ReserveW, ReserveH, GEngine->GetMediumFont(), DVType::Emph * 1.3f * UIScale);
-	Text(Reserve, Right, Y + S(10.f), DVHudColors::Dim, GEngine->GetMediumFont(), DVType::Emph, false, true);
-	Text(FString::FromInt(Mag), Right - ReserveW, Y - S(6.f), bLow ? DVHudColors::Warn : DVHudColors::Text, GEngine->GetLargeFont(), DVType::Display, false, true);
-	if (Weapon->NeedsReload())
+	else
 	{
-		Text(Weapon->CanReload() ? TEXT("RELOAD [R]") : TEXT("NO AMMO"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f + S(48.f),
-			DVHudColors::Warn, GEngine->GetMediumFont(), DVType::Emph, true);
+		const int32 Mag = Weapon->GetAmmoInMag();
+		const bool bLow = Mag <= Data->MagazineSize / 4;
+		const FString Reserve = FString::Printf(TEXT("/ %d"), Weapon->GetReserveAmmo());
+		float ReserveW = 0.f, ReserveH = 0.f;
+		GetTextSize(Reserve, ReserveW, ReserveH, DVUI::MediumFont(), DVType::Emph * 1.3f * UIScale);
+		Text(Reserve, Right, Y + S(8.f), DVHudColors::Dim, DVUI::MediumFont(), DVType::Emph, false, true);
+		Text(FString::FromInt(Mag), Right - ReserveW - S(8.f), Y - S(14.f), bLow ? DVHudColors::Warn : DVHudColors::Text, DVUI::LargeFont(), DVType::Display * 1.25f, false, true);
+		// One tick per round in the magazine, spent rounds dark: you can read a reload coming from the corner of an eye.
+		const int32 Size = FMath::Max(1, Data->MagazineSize);
+		const float TickW = FMath::Clamp(S(150.f) / Size, S(2.f), S(7.f));
+		const float Step = TickW + FMath::Max(1.f, S(1.5f));
+		const float TX0 = Right - S(342.f);
+		for (int32 i = 0; i < FMath::Min(Size, 60); ++i)
+		{
+			const bool bLive = i < Mag;
+			DrawRect(bLive ? (bLow ? DVHudColors::Warn : DVHudColors::A(DVHudColors::Text, 0.85f)) : DVHudColors::Track, TX0 + i * Step, Y + S(4.f), TickW, S(16.f));
+		}
+		Text(FString::Printf(TEXT("%s  FRAG x%d"), *DVControls::Cap(EDVInput::Grenade), Soldier->Grenades), TX0, Y + S(24.f),
+			Soldier->Grenades > 0 ? DVHudColors::Text : DVHudColors::Faded, DVUI::SmallFont(), DVType::Caption);
+		if (Weapon->NeedsReload())
+		{
+			Text(Weapon->CanReload() ? TEXT("RELOAD [R]") : TEXT("NO AMMO"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f + S(48.f),
+				DVHudColors::Warn, DVUI::MediumFont(), DVType::Emph, true);
+		}
+	}
+	// The swap itself: the new weapon's name flashes up by the crosshair.
+	const double SinceSwap = GetWorld()->GetTimeSeconds() - Soldier->GetLastSwapTime();
+	if (SinceSwap >= 0.0 && SinceSwap < 1.2)
+	{
+		float Alpha = 1.f, Rise = 0.f;
+		DVMotion::Reveal(SinceSwap, 0.9, Alpha, Rise);
+		Text(WeaponName, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f + S(84.f) + S(Rise), DVHudColors::A(DVHudColors::Accent, Alpha), DVUI::MediumFont(), DVType::Emph, true);
 	}
 }
 
@@ -420,7 +489,7 @@ void ADVHUD::DrawSuppression(const ADVSoldierCharacter* Soldier)
 	}
 	if (Amount > 0.6f)
 	{
-		Text(TEXT("PINNED"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f - S(70.f), DVHudColors::Hostile, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(TEXT("PINNED"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f - S(70.f), DVHudColors::Hostile, DVUI::MediumFont(), DVType::Emph, true);
 	}
 }
 
@@ -443,7 +512,7 @@ void ADVHUD::DrawSquad(const ADVSoldierCharacter* Soldier)
 	const float X = S(40.f);
 	float Y = S(40.f);
 	DrawRect(DVHudColors::Panel, X - S(14.f), Y - S(12.f), S(440.f), S(40.f) + Squad.Num() * S(52.f));
-	Text(TEXT("Squad"), X, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
+	Text(TEXT("Squad"), X, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body);
 	Y += S(30.f);
 
 	for (const ADVSoldierCharacter* Mate : Squad)
@@ -451,17 +520,17 @@ void ADVHUD::DrawSquad(const ADVSoldierCharacter* Soldier)
 		const bool bDead = Mate->IsDead();
 		const UDVAttributeSet* Attr = Mate->GetAttributeSet();
 		const float Health = Attr ? Attr->GetHealth() / FMath::Max(1.f, Attr->GetMaxHealth()) : 0.f;
-		Text(Mate->GetSoldierName(), X, Y, bDead ? DVHudColors::A(DVHudColors::Faded, 0.8f) : DVHudColors::Friendly, GEngine->GetSmallFont(), DVType::Body);
+		Text(Mate->GetSoldierName(), X, Y, bDead ? DVHudColors::A(DVHudColors::Faded, 0.8f) : DVHudColors::Friendly, DVUI::SmallFont(), DVType::Body);
 		if (bDead)
 		{
-			Text(TEXT("KIA"), X + S(412.f), Y, DVHudColors::Hostile, GEngine->GetSmallFont(), DVType::Body, false, true);
+			Text(TEXT("KIA"), X + S(412.f), Y, DVHudColors::Hostile, DVUI::SmallFont(), DVType::Body, false, true);
 		}
 		else
 		{
 			Bar(X, Y + S(28.f), S(412.f), S(4.f), Health, Health < 0.3f ? DVHudColors::Hostile : DVHudColors::Health);
 			if (Mate->GetSuppression() > 60.f)
 			{
-				Text(TEXT("PINNED"), X + S(412.f), Y, DVHudColors::Warn, GEngine->GetSmallFont(), DVType::Caption, false, true);
+				Text(TEXT("PINNED"), X + S(412.f), Y, DVHudColors::Warn, DVUI::SmallFont(), DVType::Caption, false, true);
 			}
 		}
 		Y += S(52.f);
@@ -475,14 +544,14 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 		return;
 	}
 	const float CX = Canvas->ClipX * 0.5f;
-	const float Y = S(34.f);
+	const float Y = S(80.f);	// under the compass (v0.40)
 	const float Elapsed = GetWorld()->GetTimeSeconds() - GS->MissionStartTime;
 	const FString Clock = FString::Printf(TEXT("%02d:%02d"), FMath::FloorToInt(Elapsed / 60.f), FMath::FloorToInt(FMath::Fmod(Elapsed, 60.f)));
 
 	DrawRect(DVHudColors::Panel, CX - S(320.f), Y - S(10.f), S(640.f), S(84.f));
 	DeckBand(CX - S(320.f), Y - S(10.f), S(640.f), S(30.f));
-	Text(FString::Printf(TEXT("%s  -  %s"), *GS->MissionName.ToUpper(), *Clock), CX, Y - S(7.f), DVHudColors::DeckInk, GEngine->GetSmallFont(), DVType::Body, true, false, false);
-	Text(GS->ObjectiveText, CX, Y + S(26.f), DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(FString::Printf(TEXT("%s  -  %s"), *GS->MissionName.ToUpper(), *Clock), CX, Y - S(7.f), DVHudColors::DeckInk, DVUI::SmallFont(), DVType::Body, true, false, false);
+	Text(GS->ObjectiveText, CX, Y + S(26.f), DVHudColors::Text, DVUI::MediumFont(), DVType::Emph, true);
 	const int32 Down = GS->EnemiesTotal - GS->EnemiesRemaining;
 	DrawPoints(GS, Y + S(112.f));	// below the contract line
 	if (const ADVWeather* Weather = ADVWeather::Find(GetWorld()); Weather && Weather->GetStrength() > 0.05f)
@@ -490,12 +559,12 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 		// The front is the moment to move: say so, as plainly as the objective.
 		const float A = FMath::Clamp(Weather->GetStrength() * 1.5f, 0.f, 1.f);
 		Text(FString::Printf(TEXT("%s  -  sentries are blind past %d m"), *Weather->FrontName.ToUpper(), FMath::RoundToInt(60.f * Weather->SightFraction)),
-			CX, Y + S(140.f), DVHudColors::A(DVHudColors::Cyan, A), GEngine->GetSmallFont(), DVType::Body, true);
+			CX, Y + S(140.f), DVHudColors::A(DVHudColors::Cyan, A), DVUI::SmallFont(), DVType::Body, true);
 	}
 	if (!GS->bMultiStage || GS->Stage == EDVMissionStage::Clear)
 	{
 		Bar(CX - S(200.f), Y + S(62.f), S(400.f), S(4.f), GS->EnemiesTotal > 0 ? static_cast<float>(Down) / GS->EnemiesTotal : 0.f, DVHudColors::Hostile);
-		Text(FString::Printf(TEXT("%d / %d"), Down, GS->EnemiesTotal), CX + S(310.f), Y + S(52.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption, false, true);
+		Text(FString::Printf(TEXT("%d / %d"), Down, GS->EnemiesTotal), CX + S(310.f), Y + S(52.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption, false, true);
 	}
 	else
 	{
@@ -524,7 +593,7 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 				{
 					Hint = FString::Printf(TEXT("OVERLOADING  %d%%"), FMath::RoundToInt(Walker->GetCouplingProgress() * 100.f));
 				}
-				Text(Hint, CX, Y + S(150.f), Amber, GEngine->GetSmallFont(), DVType::Caption, true);
+				Text(Hint, CX, Y + S(150.f), Amber, DVUI::SmallFont(), DVType::Caption, true);
 			}
 			else if (GS->bValeOp || GS->bHackOp)
 			{
@@ -536,7 +605,7 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 					{
 						Text(It->GetProgress() > 0.01f ? FString::Printf(TEXT("%s %d%%"), GS->bHackOp ? TEXT("UPLOADING") : TEXT("MENDING"), FMath::RoundToInt(It->GetProgress() * 100.f))
 							: FString(GS->bHackOp ? TEXT("RELAY") : TEXT("BROKEN PUMP")),
-							P.X, P.Y, Amber, GEngine->GetSmallFont(), DVType::Caption, true);
+							P.X, P.Y, Amber, DVUI::SmallFont(), DVType::Caption, true);
 					}
 				}
 			}
@@ -546,7 +615,7 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 				const APawn* Me = GetOwningPawn();
 				if (Me && FVector::Dist(Me->GetActorLocation(), Manifold->GetActorLocation()) > 1600.f)
 				{
-					Text(TEXT("The manifold is in the Steamheart's yard. Follow the marker"), CX, Y + S(150.f), Amber, GEngine->GetSmallFont(), DVType::Caption, true);
+					Text(TEXT("The manifold is in the Steamheart's yard. Follow the marker"), CX, Y + S(150.f), Amber, DVUI::SmallFont(), DVType::Caption, true);
 				}
 			}
 			else
@@ -561,7 +630,7 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 				const float M = Me ? FVector::Dist(Me->GetActorLocation(), Courier->GetActorLocation()) / 100.f : 0.f;
 				Right = FString::Printf(TEXT("COURIER %dm"), FMath::RoundToInt(M));
 				Color = DVHudColors::Hostile;
-				Text(TEXT("He's faster than a walk, slower than a sprint. Hold shift and run him down"), CX, Y + S(150.f), Amber, GEngine->GetSmallFont(), DVType::Caption, true);
+				Text(TEXT("He's faster than a walk, slower than a sprint. Hold shift and run him down"), CX, Y + S(150.f), Amber, DVUI::SmallFont(), DVType::Caption, true);
 				break;
 			}
 			if (GS->bValeOp)
@@ -572,10 +641,10 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 					const FVector P = Project(It->GetActorLocation() + FVector(0.f, 0.f, 150.f));
 					if (P.Z > 0.f && !It->IsPenned())
 					{
-						Text(TEXT("PUFFBOT"), P.X, P.Y, DVHudColors::Health, GEngine->GetSmallFont(), DVType::Caption, true);
+						Text(TEXT("PUFFBOT"), P.X, P.Y, DVHudColors::Health, DVUI::SmallFont(), DVType::Caption, true);
 					}
 				}
-				Text(TEXT("Walk up to a puffbot gently and it follows you. Sprinting scares them. Lead them to the barn"), CX, Y + S(150.f), Amber, GEngine->GetSmallFont(), DVType::Caption, true);
+				Text(TEXT("Walk up to a puffbot gently and it follows you. Sprinting scares them. Lead them to the barn"), CX, Y + S(150.f), Amber, DVUI::SmallFont(), DVType::Caption, true);
 				break;
 			}
 			Right = FString::Printf(TEXT("CAPTURING %d%%"), FMath::RoundToInt(GS->StageProgress * 100.f)); break;
@@ -584,7 +653,7 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 		default: break;
 		}
 		Bar(CX - S(200.f), Y + S(62.f), S(400.f), S(4.f), GS->StageProgress, Color);
-		Text(Right, CX + S(310.f), Y + S(52.f), Color, GEngine->GetSmallFont(), DVType::Caption, false, true);
+		Text(Right, CX + S(310.f), Y + S(52.f), Color, DVUI::SmallFont(), DVType::Caption, false, true);
 
 		// Waypoint: the target while planting/holding, the landing zone for extraction.
 		const bool bLZ = GS->Stage == EDVMissionStage::Extract;
@@ -594,7 +663,7 @@ void ADVHUD::DrawObjective(const ADVGameState* GS)
 		const float Meters = Viewer ? FVector::Dist(Viewer->GetActorLocation(), Where) / 100.f : 0.f;
 		if (Screen.Z > 0.f)
 		{
-			Text(FString::Printf(TEXT("%s  %dm"), bLZ ? TEXT("EXTRACT") : TEXT("TARGET"), FMath::RoundToInt(Meters)), Screen.X, Screen.Y, bLZ ? Cyan : Amber, GEngine->GetSmallFont(), DVType::Body, true);
+			Text(FString::Printf(TEXT("%s  %dm"), bLZ ? TEXT("EXTRACT") : TEXT("TARGET"), FMath::RoundToInt(Meters)), Screen.X, Screen.Y, bLZ ? Cyan : Amber, DVUI::SmallFont(), DVType::Body, true);
 		}
 	}
 }
@@ -621,7 +690,7 @@ void ADVHUD::DrawKillFeed(const ADVGameState* GS)
 		Color.A = Alpha;
 		const FString Line = Entry.Killer.IsEmpty() ? (Entry.Victim.EndsWith(TEXT("(wound down)")) || Entry.Victim.EndsWith(TEXT("(calmed)")) ? Entry.Victim : FString::Printf(TEXT("%s killed"), *Entry.Victim))
 			: FString::Printf(TEXT("%s  >  %s"), *Entry.Killer, *Entry.Victim);
-		Text(Line, Right, Y, Color, GEngine->GetSmallFont(), DVType::Body, false, true);
+		Text(Line, Right, Y, Color, DVUI::SmallFont(), DVType::Body, false, true);
 		Y += S(26.f);
 	}
 }
@@ -636,7 +705,7 @@ void ADVHUD::DrawOrderToast()
 	float Alpha = 1.f, Rise = 0.f;
 	DVMotion::Reveal(Age, 1.6, Alpha, Rise);
 	const FLinearColor Color = DVHudColors::A(DVHudColors::Friendly, Alpha);
-	Text(FString::Printf(TEXT("Squad: %s"), *OrderToast), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.68f + S(Rise), Color, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(FString::Printf(TEXT("Squad: %s"), *OrderToast), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.68f + S(Rise), Color, DVUI::MediumFont(), DVType::Emph, true);
 }
 
 void ADVHUD::DrawLowHealth(float Fraction)
@@ -678,8 +747,8 @@ void ADVHUD::DrawDeathScreen()
 	const float Fade = FMath::Clamp(float(Now - DownTime) / 0.8f, 0.f, 1.f);
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f * Fade), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 	DrawRect(DVHudColors::A(DVHudColors::Wound, 0.25f * Fade), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
-	Text(TEXT("YOU ARE DOWN"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.42f, DVHudColors::Hostile, GEngine->GetLargeFont(), DVType::Display, true);
-	Text(TEXT("Reinforcing on your squad..."), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.42f + S(64.f), DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(TEXT("YOU ARE DOWN"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.42f, DVHudColors::Hostile, DVUI::LargeFont(), DVType::Display, true);
+	Text(TEXT("Reinforcing on your squad..."), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.42f + S(64.f), DVHudColors::Text, DVUI::MediumFont(), DVType::Emph, true);
 }
 
 void ADVHUD::DrawAfterAction(const ADVGameState* GS)
@@ -693,17 +762,17 @@ void ADVHUD::DrawAfterAction(const ADVGameState* GS)
 	float Y = H * 0.14f;
 	// The result is painted across the deck: amber for a win, red for a loss.
 	DeckBand(0.f, Y - S(14.f), W, S(96.f), bWin ? DVHudColors::Accent : DVHudColors::Hostile);
-	Text(bWin ? TEXT("MISSION ACCOMPLISHED") : TEXT("SQUAD LOST"), CX, Y, DVHudColors::DeckInk, GEngine->GetLargeFont(), DVType::Hero, true, false, false);
+	Text(bWin ? TEXT("MISSION ACCOMPLISHED") : TEXT("SQUAD LOST"), CX, Y, DVHudColors::DeckInk, DVUI::LargeFont(), DVType::Hero, true, false, false);
 	Y += S(104.f);
 	const float Duration = GS->MissionEndTime - GS->MissionStartTime;
 	Text(FString::Printf(TEXT("%s  |  %d of %d hostiles neutralised  |  %02d:%02d"), *GS->MissionName.ToUpper(),
 		GS->EnemiesTotal - GS->EnemiesRemaining, GS->EnemiesTotal, FMath::FloorToInt(Duration / 60.f), FMath::FloorToInt(FMath::Fmod(Duration, 60.f))),
-		CX, Y, DVHudColors::Dim, GEngine->GetMediumFont(), DVType::Emph, true);
+		CX, Y, DVHudColors::Dim, DVUI::MediumFont(), DVType::Emph, true);
 
 	Y += S(70.f);
 	const float Left = CX - S(420.f);
 	const float RightCol = CX + S(420.f);
-	Text(TEXT("After-action report"), Left, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
+	Text(TEXT("After-action report"), Left, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body);
 	Y += S(44.f);
 
 	for (const FDVAfterActionLine& Line : GS->AfterAction)
@@ -714,13 +783,13 @@ void ADVHUD::DrawAfterAction(const ADVGameState* GS)
 			DrawRect(DVHudColors::Plate, Left - S(16.f), Y - S(10.f), S(872.f), S(48.f));
 		}
 		const FLinearColor NameColor = Line.bKIA ? DVHudColors::Brass : DVHudColors::Text;
-		Text(FString::Printf(TEXT("%s %s"), *Line.Rank, *Line.Name), Left, Y, NameColor, GEngine->GetMediumFont(), DVType::Emph);
+		Text(FString::Printf(TEXT("%s %s"), *Line.Rank, *Line.Name), Left, Y, NameColor, DVUI::MediumFont(), DVType::Emph);
 		const FString Status = Line.bKIA ? TEXT("KILLED IN ACTION") : Line.bWounded ? TEXT("WOUNDED  -  MEDBAY")
 			: Line.bPromoted ? TEXT("PROMOTED") : TEXT("RETURNED TO DUTY");
 		const FLinearColor StatusColor = Line.bKIA ? DVHudColors::Brass : Line.bWounded ? DVHudColors::Warn
 			: Line.bPromoted ? DVHudColors::Health : DVHudColors::Dim;
-		Text(Status, RightCol, Y, StatusColor, GEngine->GetMediumFont(), DVType::Emph, false, true);
-		Text(FString::Printf(TEXT("%d career kills"), Line.Kills), CX + S(40.f), Y + S(4.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(Status, RightCol, Y, StatusColor, DVUI::MediumFont(), DVType::Emph, false, true);
+		Text(FString::Printf(TEXT("%d career kills"), Line.Kills), CX + S(40.f), Y + S(4.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 		Y += S(54.f);
 	}
 
@@ -729,7 +798,7 @@ void ADVHUD::DrawAfterAction(const ADVGameState* GS)
 		Y += S(12.f);
 		Text(GS->CiviliansHurt == 0 ? FString(GS->bNonLethal ? TEXT("Nobody hurt. Nana Bramble noticed.") : TEXT("Civilians hurt: none. The Guild noticed."))
 			: FString::Printf(TEXT("Civilians fired on: %d. Their town will remember."), GS->CiviliansHurt), CX, Y,
-			GS->CiviliansHurt == 0 ? DVHudColors::Health : DVHudColors::Warn, GEngine->GetMediumFont(), DVType::Emph, true);
+			GS->CiviliansHurt == 0 ? DVHudColors::Health : DVHudColors::Warn, DVUI::MediumFont(), DVType::Emph, true);
 		Y += S(40.f);
 	}
 	if (GS->ChallengeLines.Num() > 0)
@@ -740,17 +809,17 @@ void ADVHUD::DrawAfterAction(const ADVGameState* GS)
 		{
 			Line += FString::Printf(TEXT("%s %s%s     "), C.bMet ? TEXT("[x]") : TEXT("[ ]"), *C.Name, C.bMet ? *FString::Printf(TEXT(" +%d"), C.Requisition) : TEXT(""));
 		}
-		Text(Line, CX, Y, DVHudColors::Brass, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(Line, CX, Y, DVHudColors::Brass, DVUI::SmallFont(), DVType::Body, true);
 		Y += S(36.f);
 	}
 	if (GS->AfterAction.ContainsByPredicate([](const FDVAfterActionLine& L) { return L.bKIA; }))
 	{
 		Y += S(12.f);
-		Text(TEXT("The fallen are added to the Memorial Wall. Replacements are greener."), CX, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(TEXT("The fallen are added to the Memorial Wall. Replacements are greener."), CX, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 	}
 
 	const float Pulse = 0.6f + 0.4f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 3.f);
-	Text(ADVKestrel::Find(GetWorld()) ? TEXT("ENTER  redeploy        K  fly home to the Kestrel        M  strategic map") : TEXT("ENTER  redeploy        M  strategic map"), CX, H * 0.86f, DVHudColors::A(DVHudColors::Text, Pulse), GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(ADVKestrel::Find(GetWorld()) ? TEXT("ENTER  redeploy        K  fly home to the Kestrel        M  strategic map") : TEXT("ENTER  redeploy        M  strategic map"), CX, H * 0.86f, DVHudColors::A(DVHudColors::Text, Pulse), DVUI::MediumFont(), DVType::Emph, true);
 }
 
 void ADVHUD::DrawTitleCard(const ADVGameState* GS)
@@ -775,9 +844,9 @@ void ADVHUD::DrawTitleCard(const ADVGameState* GS)
 	// No accent bar: the name's size carries it. It rises 12 px as it fades in, with the same ease-out as the toasts.
 	const float X = S(90.f);
 	const float Y = H * 0.62f + S(12.f * (1.f - DVMotion::EaseOut(Age / 0.8f)));
-	Text(GS->MissionName.ToUpper(), X, Y, DVHudColors::A(DVHudColors::Text, Alpha), GEngine->GetLargeFont(), DVType::Hero);
-	Text(GS->MissionLocation, X, Y + S(70.f), DVHudColors::A(DVHudColors::Accent, Alpha), GEngine->GetMediumFont(), DVType::Emph);
-	Text(GS->MissionSubtitle, X, Y + S(104.f), DVHudColors::A(DVHudColors::Dim, Alpha), GEngine->GetSmallFont(), DVType::Body);
+	Text(GS->MissionName.ToUpper(), X, Y, DVHudColors::A(DVHudColors::Text, Alpha), DVUI::LargeFont(), DVType::Hero);
+	Text(GS->MissionLocation, X, Y + S(70.f), DVHudColors::A(DVHudColors::Accent, Alpha), DVUI::MediumFont(), DVType::Emph);
+	Text(GS->MissionSubtitle, X, Y + S(104.f), DVHudColors::A(DVHudColors::Dim, Alpha), DVUI::SmallFont(), DVType::Body);
 }
 
 void ADVHUD::DrawRadio(const ADVGameState* GS)
@@ -801,10 +870,10 @@ void ADVHUD::DrawRadio(const ADVGameState* GS)
 	const float Y = Canvas->ClipY * 0.8f + S(Rise);
 
 	float TW = 0.f, TH = 0.f;
-	GetTextSize(Line.Text, TW, TH, GEngine->GetMediumFont(), DVType::Emph * UIScale);
+	GetTextSize(Line.Text, TW, TH, DVUI::MediumFont(), DVType::Emph * UIScale);
 	DrawRect(DVHudColors::A(DVHudColors::Shade, 0.45f * Alpha), CX - TW * 0.5f - S(20.f), Y - S(30.f), TW + S(40.f), S(70.f));
-	Text(Line.Speaker.ToUpper(), CX, Y - S(24.f), SpeakerColor, GEngine->GetSmallFont(), DVType::Caption, true);
-	Text(Line.Text, CX, Y, DVHudColors::A(DVHudColors::Text, Alpha), GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(Line.Speaker.ToUpper(), CX, Y - S(24.f), SpeakerColor, DVUI::SmallFont(), DVType::Caption, true);
+	Text(Line.Text, CX, Y, DVHudColors::A(DVHudColors::Text, Alpha), DVUI::MediumFont(), DVType::Emph, true);
 }
 
 void ADVHUD::DrawOrbital(const ADVGameState* GS)
@@ -819,16 +888,16 @@ void ADVHUD::DrawOrbital(const ADVGameState* GS)
 	const float Y = Canvas->ClipY - S(70.f);
 	if (GS->bRestrained)
 	{
-		Text(GS->bNonLethal ? TEXT("NON-LETHAL RULES  -  FOAM ONLY  -  HURT NO ONE") : TEXT("RESTRAINED RULES  -  CIVILIANS PRESENT"), CX, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(GS->bNonLethal ? TEXT("NON-LETHAL RULES  -  FOAM ONLY  -  HURT NO ONE") : TEXT("RESTRAINED RULES  -  CIVILIANS PRESENT"), CX, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 	}
 	else if (Remaining <= 0.f)
 	{
 		const float Pulse = 0.7f + 0.3f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.f);
-		Text(TEXT("ORBITAL STRIKE READY  [B]"), CX, Y, DVHudColors::A(DVHudColors::Accent, Pulse), GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(TEXT("ORBITAL STRIKE READY  [B]"), CX, Y, DVHudColors::A(DVHudColors::Accent, Pulse), DVUI::MediumFont(), DVType::Emph, true);
 	}
 	else
 	{
-		Text(FString::Printf(TEXT("ORBITAL STRIKE  %ds"), FMath::CeilToInt(Remaining)), CX, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(FString::Printf(TEXT("ORBITAL STRIKE  %ds"), FMath::CeilToInt(Remaining)), CX, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 	}
 
 	DrawCallIns(GS);
@@ -843,7 +912,7 @@ void ADVHUD::DrawOrbital(const ADVGameState* GS)
 		if (Screen.Z > 0.f)
 		{
 			const float T = FMath::Max(0.0, ImpactTime - Now);
-			Text(FString::Printf(TEXT("IMPACT %.1f"), T), Screen.X, Screen.Y, DVHudColors::Hostile, GEngine->GetMediumFont(), DVType::Emph, true);
+			Text(FString::Printf(TEXT("IMPACT %.1f"), T), Screen.X, Screen.Y, DVHudColors::Hostile, DVUI::MediumFont(), DVType::Emph, true);
 		}
 	}
 }
@@ -852,17 +921,17 @@ void ADVHUD::DrawVehiclePrompt(const ADVSoldierCharacter* Soldier)
 {
 	if (const UDVSeatComponent* Seat = UDVSeatComponent::FindNear(Soldier))
 	{
-		Text(FString::Printf(TEXT("%s  Board %s"), *DVControls::Cap(EDVInput::Interact), *Seat->VehicleName), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.6f, DVHudColors::Friendly, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(FString::Printf(TEXT("%s  Board %s"), *DVControls::Cap(EDVInput::Interact), *Seat->VehicleName), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.6f, DVHudColors::Friendly, DVUI::MediumFont(), DVType::Emph, true);
 	}
 	else if (const ADVPressureManifold* Manifold = ADVPressureManifold::Find(GetWorld()); Manifold && Manifold->FindValveNear(Soldier) >= 0)
 	{
 		const int32 Valve = Manifold->FindValveNear(Soldier);
-		Text(FString::Printf(TEXT("%s  Turn valve %s"), *DVControls::Cap(EDVInput::Interact), *ADVPressureManifold::ValveName(Valve)), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.6f, DVHudColors::Warn, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(FString::Printf(TEXT("%s  Turn valve %s"), *DVControls::Cap(EDVInput::Interact), *ADVPressureManifold::ValveName(Valve)), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.6f, DVHudColors::Warn, DVUI::MediumFont(), DVType::Emph, true);
 		DrawManifold(Manifold, Valve);
 	}
 	else if (const ADVInteractable* Thing = ADVInteractable::FindNear(Soldier))
 	{
-		Text(FString::Printf(TEXT("%s  %s"), *DVControls::Cap(EDVInput::Interact), *Thing->Prompt), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.6f, DVHudColors::Warn, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(FString::Printf(TEXT("%s  %s"), *DVControls::Cap(EDVInput::Interact), *Thing->Prompt), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.6f, DVHudColors::Warn, DVUI::MediumFont(), DVType::Emph, true);
 		if (Thing->Interaction == EDVInteraction::ContractBoard)
 		{
 			DrawContractBoard();
@@ -890,11 +959,11 @@ void ADVHUD::DrawVehiclePrompt(const ADVSoldierCharacter* Soldier)
 			const float H = Canvas->ClipY;
 			DrawRect(DVHudColors::Panel, W * 0.3f, H * 0.62f, W * 0.4f, S(96.f));
 			Text(FString::Printf(TEXT("ARMOURY  >  %s"), *Data->DisplayName.ToString().ToUpper()), W * 0.5f, H * 0.62f + S(12.f),
-				DVHudColors::Health, GEngine->GetLargeFont(), DVType::Title, true);
-			Text(DVLoadouts::Describe(Data), W * 0.5f, H * 0.62f + S(60.f), DVHudColors::Text, GEngine->GetSmallFont(), DVType::Body, true);
+				DVHudColors::Health, DVUI::LargeFont(), DVType::Title, true);
+			Text(DVLoadouts::Describe(Data), W * 0.5f, H * 0.62f + S(60.f), DVHudColors::Text, DVUI::SmallFont(), DVType::Body, true);
 			if (!PC->ArmouryNote.IsEmpty())
 			{
-				Text(PC->ArmouryNote, W * 0.5f, H * 0.62f + S(104.f), DVHudColors::Warn, GEngine->GetSmallFont(), DVType::Caption, true);
+				Text(PC->ArmouryNote, W * 0.5f, H * 0.62f + S(104.f), DVHudColors::Warn, DVUI::SmallFont(), DVType::Caption, true);
 			}
 		}
 	}
@@ -951,14 +1020,14 @@ void ADVHUD::DrawVehicle(APawn* Vehicle)
 	const float X = S(40.f);
 	const float Y = Canvas->ClipY - S(150.f);
 	DrawRect(DVHudColors::Panel, X - S(14.f), Y - S(14.f), S(470.f), S(124.f));
-	Text(Seat ? Seat->VehicleName.ToUpper() : FString(), X, Y, DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph);
-	Text(FString::Printf(TEXT("%d km/h   %s"), FMath::RoundToInt(Speed), *Extra), X, Y + S(32.f), DVHudColors::Friendly, GEngine->GetMediumFont(), DVType::Emph);
-	Text(Seat ? Seat->WeaponName : FString(), X, Y + S(64.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+	Text(Seat ? Seat->VehicleName.ToUpper() : FString(), X, Y, DVHudColors::Text, DVUI::MediumFont(), DVType::Emph);
+	Text(FString::Printf(TEXT("%d km/h   %s"), FMath::RoundToInt(Speed), *Extra), X, Y + S(32.f), DVHudColors::Friendly, DVUI::MediumFont(), DVType::Emph);
+	Text(Seat ? Seat->WeaponName : FString(), X, Y + S(64.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 	Bar(X, Y + S(92.f), S(430.f), S(5.f), Ready, Ready >= 1.f ? DVHudColors::Health : DVHudColors::Warn);
 	if (Seat)
 	{
 		const float Hull = Seat->GetHealthFraction();
-		Text(FString::Printf(TEXT("HULL %d%%"), FMath::RoundToInt(Hull * 100.f)), X + S(430.f), Y, Hull < 0.3f ? DVHudColors::Hostile : DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, false, true);
+		Text(FString::Printf(TEXT("HULL %d%%"), FMath::RoundToInt(Hull * 100.f)), X + S(430.f), Y, Hull < 0.3f ? DVHudColors::Hostile : DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, false, true);
 		Bar(X + S(250.f), Y + S(26.f), S(180.f), S(5.f), Hull, Hull < 0.3f ? DVHudColors::Hostile : DVHudColors::Health);
 	}
 	using namespace DVControls;
@@ -969,7 +1038,7 @@ void ADVHUD::DrawVehicle(APawn* Vehicle)
 		: Cast<ADVHoverbike>(Vehicle) ? FString::Printf(TEXT("mouse steers, %s goes  |  %s boost  |  %s hop  |  [LMB] guns  |  %s"),
 			*Cap(EDVInput::MoveForward), *Cap(EDVInput::Boost), *Cap(EDVInput::VehicleUp), *Exit)
 		: FString::Printf(TEXT("mouse steers, %s goes  |  %s handbrake  |  [LMB] fire  |  %s"), *Cap(EDVInput::MoveForward), *Cap(EDVInput::VehicleUp), *Exit);
-	Text(Help, CX, Canvas->ClipY - S(118.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption, true);
+	Text(Help, CX, Canvas->ClipY - S(118.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption, true);
 }
 
 void ADVHUD::DrawMemorial()
@@ -986,22 +1055,22 @@ void ADVHUD::DrawMemorial()
 	const float L = W * 0.15f;
 	const float R = W * 0.52f;
 	float Y = H * 0.13f;
-	Text(TEXT("Memorial wall"), L, Y, DVHudColors::Brass, GEngine->GetLargeFont(), DVType::Title);
-	Text(TEXT("Active roster"), R, Y, DVHudColors::Friendly, GEngine->GetLargeFont(), DVType::Title);
+	Text(TEXT("Memorial wall"), L, Y, DVHudColors::Brass, DVUI::LargeFont(), DVType::Title);
+	Text(TEXT("Active roster"), R, Y, DVHudColors::Friendly, DVUI::LargeFont(), DVType::Title);
 	Y += S(64.f);
 
 	float LY = Y;
 	const TArray<FDVSoldierRecord> Fallen = Roster->GetMemorial();
 	if (Fallen.Num() == 0)
 	{
-		Text(TEXT("No names yet. Keep it that way."), L, LY, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
+		Text(TEXT("No names yet. Keep it that way."), L, LY, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body);
 	}
 	for (int32 i = Fallen.Num() - 1; i >= 0 && LY < H * 0.82f; --i)
 	{
 		const FDVSoldierRecord& Rec = Fallen[i];
 		DrawRect(DVHudColors::Plate, L - S(12.f), LY - S(6.f), W * 0.34f, S(50.f));	// a name plate
-		Text(FString::Printf(TEXT("%s %s"), *UDVRosterSubsystem::RankToString(Rec.Rank), *Rec.GetDisplayName()), L, LY, DVHudColors::Brass, GEngine->GetSmallFont(), DVType::Body);
-		Text(FString::Printf(TEXT("%s  -  %s"), *Rec.DiedAt, *Rec.CauseOfDeath), L, LY + S(22.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+		Text(FString::Printf(TEXT("%s %s"), *UDVRosterSubsystem::RankToString(Rec.Rank), *Rec.GetDisplayName()), L, LY, DVHudColors::Brass, DVUI::SmallFont(), DVType::Body);
+		Text(FString::Printf(TEXT("%s  -  %s"), *Rec.DiedAt, *Rec.CauseOfDeath), L, LY + S(22.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 		LY += S(54.f);
 	}
 
@@ -1014,12 +1083,12 @@ void ADVHUD::DrawMemorial()
 		}
 		const bool bWounded = Rec.Status == EDVSoldierStatus::Wounded;
 		Text(FString::Printf(TEXT("%s %s"), *UDVRosterSubsystem::RankToString(Rec.Rank), *Rec.GetDisplayName()), R, RY,
-			bWounded ? DVHudColors::Warn : DVHudColors::Text, GEngine->GetSmallFont(), DVType::Body);
+			bWounded ? DVHudColors::Warn : DVHudColors::Text, DVUI::SmallFont(), DVType::Body);
 		Text(FString::Printf(TEXT("%d missions  |  %d kills%s"), Rec.MissionsFlown, Rec.Kills, bWounded ? TEXT("  |  MEDBAY") : TEXT("")),
-			R + S(20.f), RY + S(24.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+			R + S(20.f), RY + S(24.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 		RY += S(54.f);
 	}
-	Text(DVControls::Cap(EDVInput::Interact) + TEXT(" close"), W * 0.5f, H * 0.84f, DVHudColors::Dim, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(DVControls::Cap(EDVInput::Interact) + TEXT(" close"), W * 0.5f, H * 0.84f, DVHudColors::Dim, DVUI::MediumFont(), DVType::Emph, true);
 }
 
 void ADVHUD::DrawCallIns(const ADVGameState* GS)
@@ -1034,16 +1103,16 @@ void ADVHUD::DrawCallIns(const ADVGameState* GS)
 		const float Remaining = Items[i].Ready - Now;
 		if (i == 1 && GS->bRestrained)
 		{
-			Text(TEXT("STRAFING RUN  NOT CLEARED"), X, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+			Text(TEXT("STRAFING RUN  NOT CLEARED"), X, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 			continue;
 		}
 		if (Remaining <= 0.f)
 		{
-			Text(FString::Printf(TEXT("%s READY  [%s]"), Items[i].Name, Items[i].Key), X, Y, i == 0 ? DVHudColors::Health : DVHudColors::Accent, GEngine->GetSmallFont(), DVType::Body, true);
+			Text(FString::Printf(TEXT("%s READY  [%s]"), Items[i].Name, Items[i].Key), X, Y, i == 0 ? DVHudColors::Health : DVHudColors::Accent, DVUI::SmallFont(), DVType::Body, true);
 		}
 		else
 		{
-			Text(FString::Printf(TEXT("%s  %ds"), Items[i].Name, FMath::CeilToInt(Remaining)), X, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+			Text(FString::Printf(TEXT("%s  %ds"), Items[i].Name, FMath::CeilToInt(Remaining)), X, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 		}
 	}
 	// Supply pods on the ground: how many refills are left.
@@ -1057,7 +1126,7 @@ void ADVHUD::DrawCallIns(const ADVGameState* GS)
 		if (Screen.Z > 0.f)
 		{
 			Text(It->GetChargesLeft() > 0 ? FString::Printf(TEXT("RESUPPLY x%d"), It->GetChargesLeft()) : FString(TEXT("EMPTY")), Screen.X, Screen.Y,
-				DVHudColors::Health, GEngine->GetSmallFont(), DVType::Caption, true);
+				DVHudColors::Health, DVUI::SmallFont(), DVType::Caption, true);
 		}
 	}
 }
@@ -1077,7 +1146,7 @@ void ADVHUD::DrawHeavies()
 			continue;
 		}
 		const float W = S(160.f);
-		Text(TEXT("BULWARK"), Screen.X, Screen.Y - S(26.f), DVHudColors::Hostile, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(TEXT("BULWARK"), Screen.X, Screen.Y - S(26.f), DVHudColors::Hostile, DVUI::SmallFont(), DVType::Body, true);
 		Bar(Screen.X - W * 0.5f, Screen.Y, W, S(6.f), FMath::Clamp(It->GetHealth() / ADVBulwark::BulwarkHealth, 0.f, 1.f), DVHudColors::Hostile);
 	}
 }
@@ -1089,16 +1158,16 @@ void ADVHUD::DrawDowned(const ADVSoldierCharacter* Soldier)
 	const float Remaining = Soldier->GetBleedOutRemaining();
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * (3.f + 6.f * (1.f - Remaining / ADVSoldierCharacter::BleedOutSeconds)));
 	DrawRect(DVHudColors::A(DVHudColors::Wound, 0.25f + 0.2f * Pulse), 0.f, 0.f, W, H);
-	Text(TEXT("YOU ARE DOWN"), W * 0.5f, H * 0.38f, DVHudColors::Hostile, GEngine->GetLargeFont(), DVType::Display, true);
-	Text(FString::Printf(TEXT("Bleeding out  %ds"), FMath::CeilToInt(Remaining)), W * 0.5f, H * 0.38f + S(56.f), DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(TEXT("YOU ARE DOWN"), W * 0.5f, H * 0.38f, DVHudColors::Hostile, DVUI::LargeFont(), DVType::Display, true);
+	Text(FString::Printf(TEXT("Bleeding out  %ds"), FMath::CeilToInt(Remaining)), W * 0.5f, H * 0.38f + S(56.f), DVHudColors::Text, DVUI::MediumFont(), DVType::Emph, true);
 	if (Soldier->GetReviveProgress() > 0.f)
 	{
-		Text(TEXT("A squadmate is working on you..."), W * 0.5f, H * 0.38f + S(96.f), DVHudColors::Friendly, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(TEXT("A squadmate is working on you..."), W * 0.5f, H * 0.38f + S(96.f), DVHudColors::Friendly, DVUI::MediumFont(), DVType::Emph, true);
 		Bar(W * 0.4f, H * 0.38f + S(130.f), W * 0.2f, S(6.f), Soldier->GetReviveProgress(), DVHudColors::Friendly);
 	}
 	else
 	{
-		Text(TEXT("Hold on. Your squad is coming."), W * 0.5f, H * 0.38f + S(96.f), DVHudColors::Dim, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(TEXT("Hold on. Your squad is coming."), W * 0.5f, H * 0.38f + S(96.f), DVHudColors::Dim, DVUI::MediumFont(), DVType::Emph, true);
 	}
 }
 
@@ -1119,10 +1188,10 @@ void ADVHUD::DrawCasualties(const ADVSoldierCharacter* Viewer)
 		const float Dist = FVector::Dist(Casualty->GetActorLocation(), Viewer->GetActorLocation());
 		const bool bInReach = Dist < ADVSoldierCharacter::ReviveRange;
 		Text(FString::Printf(TEXT("+ %s  %ds"), *Casualty->GetSoldierName(), FMath::CeilToInt(Casualty->GetBleedOutRemaining())), Screen.X, Screen.Y - S(30.f),
-			DVHudColors::Hostile, GEngine->GetSmallFont(), DVType::Body, true);
+			DVHudColors::Hostile, DVUI::SmallFont(), DVType::Body, true);
 		Bar(Screen.X - S(60.f), Screen.Y - S(4.f), S(120.f), S(5.f), Casualty->GetReviveProgress(), DVHudColors::Friendly);
 		Text(bInReach ? FString(TEXT("[hold Z] revive")) : FString::Printf(TEXT("%dm"), FMath::RoundToInt(Dist / 100.f)), Screen.X, Screen.Y + S(8.f),
-			bInReach ? DVHudColors::Friendly : DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption, true);
+			bInReach ? DVHudColors::Friendly : DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption, true);
 	}
 }
 
@@ -1131,8 +1200,8 @@ void ADVHUD::DrawThrusters(const ADVSoldierCharacter* Soldier)
 	const float Max = Soldier->GetMaxBoostCharges();
 	const float Charges = Soldier->GetBoostCharges();
 	const float X = S(40.f);
-	const float Y = Canvas->ClipY - S(160.f);
-	Text(TEXT("Thrust"), X, Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+	const float Y = Canvas->ClipY - S(172.f);
+	Text(TEXT("T H R U S T"), X, Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption * 0.8f);
 	for (int32 i = 0; i < FMath::RoundToInt(Max); ++i)
 	{
 		const float Fill = FMath::Clamp(Charges - i, 0.f, 1.f);
@@ -1153,7 +1222,7 @@ void ADVHUD::DrawLocker()
 	const float X = Canvas->ClipX * 0.06f;
 	float Y = Canvas->ClipY * 0.22f;
 	DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.82f), X - S(20.f), Y - S(20.f), S(560.f), S(330.f));
-	Text(TEXT("Barracks locker"), X, Y, DVHudColors::Violet, GEngine->GetLargeFont(), DVType::Title);
+	Text(TEXT("Barracks locker"), X, Y, DVHudColors::Violet, DVUI::LargeFont(), DVType::Title);
 	Y += S(60.f);
 	const FString Rows[4] = {
 		FString::Printf(TEXT("[1]  Frame          %s"), L.Body == 1 ? TEXT("Light (B)") : TEXT("Standard (A)")),
@@ -1163,35 +1232,35 @@ void ADVHUD::DrawLocker()
 	const FLinearColor Swatch[4] = { DVHudColors::Text, UDVProfileSubsystem::PaintColor(L.Paint) * 2.f, UDVProfileSubsystem::OpticsColor(L.Optics), DVHudColors::Text };
 	for (int32 i = 0; i < 4; ++i)
 	{
-		Text(Rows[i], X, Y, DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph);
+		Text(Rows[i], X, Y, DVHudColors::Text, DVUI::MediumFont(), DVType::Emph);
 		if (i == 1 || i == 2)
 		{
 			DrawRect(FLinearColor(Swatch[i].R, Swatch[i].G, Swatch[i].B, 1.f), X + S(470.f), Y + S(6.f), S(30.f), S(22.f));
 		}
 		Y += S(48.f);
 	}
-	Text(TEXT("Saved automatically.   ") + DVControls::Cap(EDVInput::Interact) + TEXT(" close"), X, Y + S(10.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+	Text(TEXT("Saved automatically.   ") + DVControls::Cap(EDVInput::Interact) + TEXT(" close"), X, Y + S(10.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 
 	// Service record: level, XP to next, perks.
 	const float RX = X + S(600.f);
 	float RY = Canvas->ClipY * 0.22f;
 	const int32 Level = Profile->GetLevel();
 	DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.82f), RX - S(20.f), RY - S(20.f), S(480.f), S(330.f));
-	Text(FString::Printf(TEXT("Commander level %d"), Level), RX, RY, DVHudColors::Gold, GEngine->GetLargeFont(), DVType::Title);
+	Text(FString::Printf(TEXT("Commander level %d"), Level), RX, RY, DVHudColors::Gold, DVUI::LargeFont(), DVType::Title);
 	RY += S(52.f);
 	const int32 Cur = Profile->XPForLevel(Level);
 	const int32 Next = Profile->XPForLevel(Level + 1);
 	if (Level < DVPerks::MaxLevel)
 	{
 		Bar(RX, RY, S(420.f), S(6.f), float(Profile->GetXP() - Cur) / FMath::Max(1, Next - Cur), DVHudColors::Gold);
-		Text(FString::Printf(TEXT("%d / %d XP"), Profile->GetXP(), Next), RX, RY + S(12.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+		Text(FString::Printf(TEXT("%d / %d XP"), Profile->GetXP(), Next), RX, RY + S(12.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 	}
 	RY += S(46.f);
 	for (int32 PerkLevel = DVPerks::ExtraThruster; PerkLevel <= DVPerks::KestrelFavour; ++PerkLevel)
 	{
 		const bool bHave = Level >= PerkLevel;
 		Text(FString::Printf(TEXT("%s  L%d  %s"), bHave ? TEXT("+") : TEXT("-"), PerkLevel, *UDVProfileSubsystem::PerkName(PerkLevel)), RX, RY,
-			bHave ? DVHudColors::Friendly : DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+			bHave ? DVHudColors::Friendly : DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 		RY += S(32.f);
 	}
 
@@ -1199,7 +1268,7 @@ void ADVHUD::DrawLocker()
 	const float FX = RX + S(500.f);
 	float FY = Canvas->ClipY * 0.22f;
 	DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.82f), FX - S(20.f), FY - S(20.f), S(440.f), S(76.f + 86.f * DVFactions::Num));
-	Text(TEXT("Standing"), FX, FY, DVHudColors::Gold, GEngine->GetLargeFont(), DVType::Title);
+	Text(TEXT("Standing"), FX, FY, DVHudColors::Gold, DVUI::LargeFont(), DVType::Title);
 	FY += S(56.f);
 	const TCHAR* Perks[DVFactions::Num] = { TEXT("Trusted: Longreach DMR  |  Allied: orbital priority"),
 		TEXT("Trusted: fuller supply pods"), TEXT("Trusted: Pulse Carbine  |  Allied: faster supply drops"),
@@ -1209,11 +1278,11 @@ void ADVHUD::DrawLocker()
 	for (int32 F = 0; F < DVFactions::Num; ++F)
 	{
 		const int32 V = Profile->GetRep(F);
-		Text(FString::Printf(TEXT("%s  -  %s (%d)"), *UDVProfileSubsystem::FactionName(F), *UDVProfileSubsystem::TierName(V), V), FX, FY, DVHudColors::Text, GEngine->GetSmallFont(), DVType::Body);
+		Text(FString::Printf(TEXT("%s  -  %s (%d)"), *UDVProfileSubsystem::FactionName(F), *UDVProfileSubsystem::TierName(V), V), FX, FY, DVHudColors::Text, DVUI::SmallFont(), DVType::Body);
 		const float Mid = FX + S(200.f);
 		DrawRect(DVHudColors::A(DVHudColors::Text, 0.15f), FX, FY + S(30.f), S(400.f), S(5.f));
 		DrawRect(V >= 0 ? DVHudColors::Health : DVHudColors::Hostile, V >= 0 ? Mid : Mid + V * S(2.f), FY + S(30.f), FMath::Abs(V) * S(2.f), S(5.f));
-		Text(Perks[F], FX, FY + S(42.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+		Text(Perks[F], FX, FY + S(42.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 		FY += S(86.f);
 	}
 }
@@ -1230,13 +1299,13 @@ void ADVHUD::DrawProgression()
 	{
 		float A = 1.f, Rise = 0.f;
 		DVMotion::Reveal(Now - Profile->LastAwardTime, 2.2, A, Rise);
-		Text(Profile->LastAward, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.56f + S(Rise), DVHudColors::A(DVHudColors::Gold, A), GEngine->GetSmallFont(), DVType::Body, true);
+		Text(Profile->LastAward, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.56f + S(Rise), DVHudColors::A(DVHudColors::Gold, A), DVUI::SmallFont(), DVType::Body, true);
 	}
 	if (Now - Profile->LastRequisitionTime < 2.6 + DVMotion::Out)
 	{
 		float A = 1.f, Rise = 0.f;
 		DVMotion::Reveal(Now - Profile->LastRequisitionTime, 2.6, A, Rise);
-		Text(Profile->LastRequisition, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.59f + S(Rise), DVHudColors::A(DVHudColors::Brass, A), GEngine->GetSmallFont(), DVType::Body, true);
+		Text(Profile->LastRequisition, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.59f + S(Rise), DVHudColors::A(DVHudColors::Brass, A), DVUI::SmallFont(), DVType::Body, true);
 	}
 	if (Now - Profile->LastRepTime < 3.8 + DVMotion::Out)
 	{
@@ -1247,7 +1316,7 @@ void ADVHUD::DrawProgression()
 		const float RepY = RepGS && RepGS->Phase != EDVMissionPhase::InProgress && RepGS->Ascent == 0 ? 0.64f : 0.2f;
 		for (int32 i = 0; i < Profile->RecentRep.Num(); ++i)
 		{
-			Text(Profile->RecentRep[i], Canvas->ClipX * 0.5f, Canvas->ClipY * RepY + i * S(34.f) + S(Rise), DVHudColors::A(DVHudColors::Gold, A), GEngine->GetMediumFont(), DVType::Emph, true);
+			Text(Profile->RecentRep[i], Canvas->ClipX * 0.5f, Canvas->ClipY * RepY + i * S(34.f) + S(Rise), DVHudColors::A(DVHudColors::Gold, A), DVUI::MediumFont(), DVType::Emph, true);
 		}
 	}
 	if (Now - Profile->LastLevelUpTime < 4.8 + DVMotion::Out)
@@ -1257,11 +1326,11 @@ void ADVHUD::DrawProgression()
 		const float CX = Canvas->ClipX * 0.5f;
 		const float Y = Canvas->ClipY * 0.26f + S(Rise);
 		DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.86f * A), CX - S(330.f), Y - S(16.f), S(660.f), S(110.f));
-		Text(FString::Printf(TEXT("Commander level %d"), Profile->LastLevelUp), CX, Y, DVHudColors::A(DVHudColors::Gold, A), GEngine->GetLargeFont(), DVType::Display, true);
+		Text(FString::Printf(TEXT("Commander level %d"), Profile->LastLevelUp), CX, Y, DVHudColors::A(DVHudColors::Gold, A), DVUI::LargeFont(), DVType::Display, true);
 		const FString Perk = UDVProfileSubsystem::PerkName(Profile->LastLevelUp);
 		if (!Perk.IsEmpty())
 		{
-			Text(FString::Printf(TEXT("Unlocked: %s"), *Perk), CX, Y + S(58.f), DVHudColors::A(DVHudColors::Text, A), GEngine->GetMediumFont(), DVType::Emph, true);
+			Text(FString::Printf(TEXT("Unlocked: %s"), *Perk), CX, Y + S(58.f), DVHudColors::A(DVHudColors::Text, A), DVUI::MediumFont(), DVType::Emph, true);
 		}
 	}
 }
@@ -1288,7 +1357,7 @@ void ADVHUD::DrawCockpit(const ADVGunship* Air)
 		DrawLine(CX + S(40.f), Y, CX + Half, Y, Green, Deg == 0 ? 2.f : 1.f);
 		if (Deg != 0)
 		{
-			Text(FString::FromInt(Deg), CX + Half + S(8.f), Y - S(10.f), Green, GEngine->GetSmallFont(), DVType::Caption);
+			Text(FString::FromInt(Deg), CX + Half + S(8.f), Y - S(10.f), Green, DVUI::SmallFont(), DVType::Caption);
 		}
 	}
 	// Heading tape.
@@ -1298,17 +1367,17 @@ void ADVHUD::DrawCockpit(const ADVGunship* Air)
 		const int32 Deg = (FMath::RoundToInt(Heading / 10.f) * 10 + Mark + 360) % 360;
 		const float X = CX + (Deg - Heading + (Deg - Heading > 180.f ? -360.f : Deg - Heading < -180.f ? 360.f : 0.f)) * S(9.f);
 		DrawLine(X, H * 0.12f, X, H * 0.12f + S(10.f), Green, 1.f);
-		Text(FString::Printf(TEXT("%03d"), Deg), X, H * 0.12f + S(12.f), Green, GEngine->GetSmallFont(), DVType::Caption, true);
+		Text(FString::Printf(TEXT("%03d"), Deg), X, H * 0.12f + S(12.f), Green, DVUI::SmallFont(), DVType::Caption, true);
 	}
 	// Speed (left) and altitude (right) boxes.
 	DrawRect(DVHudColors::A(DVHudColors::Shade, 0.3f), CX - S(420.f), CY - S(20.f), S(120.f), S(40.f));
-	Text(FString::Printf(TEXT("%d"), FMath::RoundToInt(Air->GetSpeedKph())), CX - S(360.f), CY - S(14.f), Green, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(FString::Printf(TEXT("%d"), FMath::RoundToInt(Air->GetSpeedKph())), CX - S(360.f), CY - S(14.f), Green, DVUI::MediumFont(), DVType::Emph, true);
 	DrawRect(DVHudColors::A(DVHudColors::Shade, 0.3f), CX + S(300.f), CY - S(20.f), S(120.f), S(40.f));
-	Text(FString::Printf(TEXT("%d"), FMath::RoundToInt(Air->GetAltitude())), CX + S(360.f), CY - S(14.f), Green, GEngine->GetMediumFont(), DVType::Emph, true);
-	Text(Air->IsJetMode() ? TEXT("JET") : TEXT("HOVER"), CX - S(360.f), CY + S(30.f), Green, GEngine->GetSmallFont(), DVType::Caption, true);
-	Text(Air->AreFlaresActive() ? TEXT("FLARES OUT") : TEXT("ECM ARMED"), CX + S(360.f), CY + S(30.f), Air->AreFlaresActive() ? DVHudColors::Accent : Green, GEngine->GetSmallFont(), DVType::Caption, true);
-	Text(TEXT("30MM"), CX - S(60.f), CY + S(120.f), Green, GEngine->GetSmallFont(), DVType::Caption, true);
-	Text(Air->GetRocketReadyFraction() >= 1.f ? TEXT("RKT RDY") : TEXT("RKT ..."), CX + S(60.f), CY + S(120.f), Green, GEngine->GetSmallFont(), DVType::Caption, true);
+	Text(FString::Printf(TEXT("%d"), FMath::RoundToInt(Air->GetAltitude())), CX + S(360.f), CY - S(14.f), Green, DVUI::MediumFont(), DVType::Emph, true);
+	Text(Air->IsJetMode() ? TEXT("JET") : TEXT("HOVER"), CX - S(360.f), CY + S(30.f), Green, DVUI::SmallFont(), DVType::Caption, true);
+	Text(Air->AreFlaresActive() ? TEXT("FLARES OUT") : TEXT("ECM ARMED"), CX + S(360.f), CY + S(30.f), Air->AreFlaresActive() ? DVHudColors::Accent : Green, DVUI::SmallFont(), DVType::Caption, true);
+	Text(TEXT("30MM"), CX - S(60.f), CY + S(120.f), Green, DVUI::SmallFont(), DVType::Caption, true);
+	Text(Air->GetRocketReadyFraction() >= 1.f ? TEXT("RKT RDY") : TEXT("RKT ..."), CX + S(60.f), CY + S(120.f), Green, DVUI::SmallFont(), DVType::Caption, true);
 }
 
 void ADVHUD::DrawAwareness(const ADVSoldierCharacter* Viewer)
@@ -1328,11 +1397,11 @@ void ADVHUD::DrawAwareness(const ADVSoldierCharacter* Viewer)
 		}
 		if (Frame->IsAlerted())
 		{
-			Text(TEXT("!"), Screen.X, Screen.Y - S(10.f), DVHudColors::Hostile, GEngine->GetMediumFont(), DVType::Emph, true);
+			Text(TEXT("!"), Screen.X, Screen.Y - S(10.f), DVHudColors::Hostile, DVUI::MediumFont(), DVType::Emph, true);
 		}
 		else
 		{
-			Text(TEXT("- -"), Screen.X, Screen.Y - S(6.f), DVHudColors::A(DVHudColors::Faded, 0.8f), GEngine->GetSmallFont(), DVType::Caption, true);
+			Text(TEXT("- -"), Screen.X, Screen.Y - S(6.f), DVHudColors::A(DVHudColors::Faded, 0.8f), DVUI::SmallFont(), DVType::Caption, true);
 		}
 	}
 	if (ADVSoldierCharacter* Victim = Viewer->FindTakedownTarget())
@@ -1340,7 +1409,7 @@ void ADVHUD::DrawAwareness(const ADVSoldierCharacter* Viewer)
 		const FVector Screen = Project(Victim->GetActorLocation() + FVector(0.f, 0.f, 60.f));
 		if (Screen.Z > 0.f)
 		{
-			Text(DVControls::Cap(EDVInput::Melee) + TEXT("  Silent takedown"), Screen.X, Screen.Y, DVHudColors::Cyan, GEngine->GetMediumFont(), DVType::Emph, true);
+			Text(DVControls::Cap(EDVInput::Melee) + TEXT("  Silent takedown"), Screen.X, Screen.Y, DVHudColors::Cyan, DVUI::MediumFont(), DVType::Emph, true);
 		}
 		if (ADVPlayerController* PC = Cast<ADVPlayerController>(PlayerOwner))
 		{
@@ -1349,7 +1418,7 @@ void ADVHUD::DrawAwareness(const ADVSoldierCharacter* Viewer)
 	}
 	if (Viewer->IsSwimming())
 	{
-		Text(TEXT("SWIMMING  -  [Space] climb out"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.66f, DVHudColors::Cyan, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(TEXT("SWIMMING  -  [Space] climb out"), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.66f, DVHudColors::Cyan, DVUI::SmallFont(), DVType::Body, true);
 	}
 }
 
@@ -1367,8 +1436,8 @@ void ADVHUD::DrawContractBoard()
 	const int32 Num = UDVProfileSubsystem::NumContracts();
 	DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.85f), X - S(20.f), Y - S(20.f), S(780.f), S(112.f) + Num * S(98.f));
 	DeckBand(X - S(20.f), Y - S(20.f), S(780.f), S(58.f));
-	Text(TEXT("Rook's Rest job board"), X, Y - S(8.f), DVHudColors::DeckInk, GEngine->GetLargeFont(), DVType::Title, false, false, false);
-	Text(TEXT("One job at a time. Work it on your next operations; paid when an operation is won."), X, Y + S(44.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+	Text(TEXT("Rook's Rest job board"), X, Y - S(8.f), DVHudColors::DeckInk, DVUI::LargeFont(), DVType::Title, false, false, false);
+	Text(TEXT("One job at a time. Work it on your next operations; paid when an operation is won."), X, Y + S(44.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 	Y += S(84.f);
 	for (int32 K = 0; K < Num; ++K)
 	{
@@ -1378,15 +1447,15 @@ void ADVHUD::DrawContractBoard()
 		{
 			DrawRect(DVHudColors::A(DVHudColors::Accent, 0.16f), X - S(10.f), Y - S(6.f), S(760.f), S(92.f));
 		}
-		Text(FString::Printf(TEXT("%s%s"), bActive ? TEXT("> ") : TEXT(""), C.Name), X, Y, bActive ? Amber : DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph);
+		Text(FString::Printf(TEXT("%s%s"), bActive ? TEXT("> ") : TEXT(""), C.Name), X, Y, bActive ? Amber : DVHudColors::Text, DVUI::MediumFont(), DVType::Emph);
 		Text(FString::Printf(TEXT("+%d %s  |  %d XP"), C.Rep, *UDVProfileSubsystem::FactionName(C.Faction), C.XP),
-			X + S(740.f), Y + S(4.f), DVHudColors::Friendly, GEngine->GetSmallFont(), DVType::Caption, false, true);
+			X + S(740.f), Y + S(4.f), DVHudColors::Friendly, DVUI::SmallFont(), DVType::Caption, false, true);
 		Text(bActive ? FString::Printf(TEXT("%s   (%d / %d)"), C.Brief, Profile->GetContractProgress(), C.Goal) : FString(C.Brief),
-			X, Y + S(38.f), DVHudColors::Text, GEngine->GetSmallFont(), DVType::Caption);
-		Text(FString::Printf(TEXT("%s  -  %d %s"), C.Giver, C.Goal, C.Unit), X, Y + S(68.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+			X, Y + S(38.f), DVHudColors::Text, DVUI::SmallFont(), DVType::Caption);
+		Text(FString::Printf(TEXT("%s  -  %d %s"), C.Giver, C.Goal, C.Unit), X, Y + S(68.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 		Y += S(98.f);
 	}
-	Text(DVControls::Cap(EDVInput::Interact) + TEXT(" take the next job"), X, Y + S(4.f), Amber, GEngine->GetSmallFont(), DVType::Caption);
+	Text(DVControls::Cap(EDVInput::Interact) + TEXT(" take the next job"), X, Y + S(4.f), Amber, DVUI::SmallFont(), DVType::Caption);
 }
 
 void ADVHUD::DrawContract()
@@ -1401,14 +1470,14 @@ void ADVHUD::DrawContract()
 	{
 		float A = 1.f, Rise = 0.f;
 		DVMotion::Reveal(Now - Profile->ContractNoteTime, 4.5, A, Rise);
-		Text(Profile->ContractNote, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.24f + S(Rise), DVHudColors::A(DVHudColors::Accent, A), GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(Profile->ContractNote, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.24f + S(Rise), DVHudColors::A(DVHudColors::Accent, A), DVUI::MediumFont(), DVType::Emph, true);
 	}
 	if (!bBoardOpen && Profile->GetActiveContract() >= 0)	// the open board already shows the active job
 	{
 		const FDVContract& C = UDVProfileSubsystem::Contract(Profile->GetActiveContract());
 		const FString Line = Profile->IsContractDone() ? FString::Printf(TEXT("CONTRACT  %s  -  complete, paid on a win"), C.Name)
 			: FString::Printf(TEXT("CONTRACT  %s  -  %d / %d %s"), C.Name, Profile->GetContractProgress(), C.Goal, C.Unit);
-		Text(Line, Canvas->ClipX * 0.5f, S(122.f), Profile->IsContractDone() ? DVHudColors::Friendly : DVHudColors::A(DVHudColors::Accent, 0.9f), GEngine->GetSmallFont(), DVType::Caption, true);
+		Text(Line, Canvas->ClipX * 0.5f, S(168.f), Profile->IsContractDone() ? DVHudColors::Friendly : DVHudColors::A(DVHudColors::Accent, 0.9f), DVUI::SmallFont(), DVType::Caption, true);
 	}
 }
 
@@ -1425,8 +1494,8 @@ void ADVHUD::DrawTownsfolk(const ADVSoldierCharacter* Soldier)
 	{
 		return;
 	}
-	Text(Local->DisplayName, Screen.X, Screen.Y - S(34.f), DVHudColors::Accent, GEngine->GetSmallFont(), DVType::Caption, true);
-	Text(FString::Printf(TEXT("\"%s\""), *Local->Line(Profile->GetRep(DVFactions::FreePorts))), Screen.X, Screen.Y, DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(Local->DisplayName, Screen.X, Screen.Y - S(34.f), DVHudColors::Accent, DVUI::SmallFont(), DVType::Caption, true);
+	Text(FString::Printf(TEXT("\"%s\""), *Local->Line(Profile->GetRep(DVFactions::FreePorts))), Screen.X, Screen.Y, DVHudColors::Text, DVUI::MediumFont(), DVType::Emph, true);
 }
 
 void ADVHUD::DrawAscent(const ADVGameState* GS)
@@ -1441,10 +1510,10 @@ void ADVHUD::DrawAscent(const ADVGameState* GS)
 	if (GS->Ascent == 4)
 	{
 		// Inbound from the Lattice: out of the jump's white, the long drop to the LZ with the briefing on the radio.
-		Text(FString::Printf(TEXT("RAVEN TWO-ONE  -  INBOUND  -  %s"), *GS->MissionLocation.ToUpper()), W * 0.5f, H * 0.035f, DVHudColors::Cyan, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(FString::Printf(TEXT("RAVEN TWO-ONE  -  INBOUND  -  %s"), *GS->MissionLocation.ToUpper()), W * 0.5f, H * 0.035f, DVHudColors::Cyan, DVUI::MediumFont(), DVType::Emph, true);
 		const float Alt = Ship ? FMath::Max(0.f, Ship->GetActorLocation().Z - FVector(GS->ExtractLocation).Z) / 100.f : 0.f;
 		Text(Alt > 12.f ? FString::Printf(TEXT("Altitude  %d m"), FMath::RoundToInt(Alt)) : FString(TEXT("Touching down")), W * 0.5f, H * 0.925f,
-			DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+			DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 		DrawRadio(GS);
 		const float A = 1.f - FMath::Clamp((GetWorld()->GetTimeSeconds() - GS->ArrivalTime) / 2.2f, 0.f, 1.f);
 		if (A > 0.f)
@@ -1456,10 +1525,10 @@ void ADVHUD::DrawAscent(const ADVGameState* GS)
 	if (GS->Ascent == 3)
 	{
 		// Outbound: the burn, then the Lattice jump washes the screen white before the galaxy map opens.
-		Text(TEXT("RAVEN TWO-ONE  -  OUTBOUND TO THE LATTICE"), W * 0.5f, H * 0.035f, DVHudColors::Cyan, GEngine->GetMediumFont(), DVType::Emph, true);
+		Text(TEXT("RAVEN TWO-ONE  -  OUTBOUND TO THE LATTICE"), W * 0.5f, H * 0.035f, DVHudColors::Cyan, DVUI::MediumFont(), DVType::Emph, true);
 		const float Out = Ship ? FMath::Max(0.f, -6000.f - Ship->GetActorLocation().X) / 100.f : 0.f;
 		Text(Out > 1.f ? FString::Printf(TEXT("Clear of the Kestrel  %.1f km"), Out / 1000.f) : FString(TEXT("Leaving the hangar")), W * 0.5f, H * 0.925f,
-			DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+			DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 		DrawRadio(GS);
 		if (GS->JumpTime > 0.f)
 		{
@@ -1468,9 +1537,9 @@ void ADVHUD::DrawAscent(const ADVGameState* GS)
 		}
 		return;
 	}
-	Text(TEXT("RAVEN TWO-ONE  -  RETURNING TO THE KESTREL"), W * 0.5f, H * 0.035f, DVHudColors::Cyan, GEngine->GetMediumFont(), DVType::Emph, true);
+	Text(TEXT("RAVEN TWO-ONE  -  RETURNING TO THE KESTREL"), W * 0.5f, H * 0.035f, DVHudColors::Cyan, DVUI::MediumFont(), DVType::Emph, true);
 	Text(Dist > 60.f ? FString::Printf(TEXT("Starboard bay  %.1f km"), Dist / 1000.f) : FString(TEXT("Coming aboard")), W * 0.5f, H * 0.925f,
-		DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body, true);
+		DVHudColors::Dim, DVUI::SmallFont(), DVType::Body, true);
 	DrawRadio(GS);
 }
 
@@ -1481,13 +1550,13 @@ void ADVHUD::DrawManifold(const ADVPressureManifold* Manifold, int32 NearValve)
 	const float X0 = Canvas->ClipX * 0.66f;	// beside the crosshair, clear of the radio subtitles below
 	const float Y0 = Canvas->ClipY * 0.4f;
 	DrawRect(DVHudColors::Panel, X0, Y0, W, S(196.f));
-	Text(TEXT("Steamheart pressure"), X0 + S(20.f), Y0 + S(12.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption);
+	Text(TEXT("Steamheart pressure"), X0 + S(20.f), Y0 + S(12.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption);
 	const float ColW = W / ADVPressureManifold::NumValves;
 	for (int32 g = 0; g < ADVPressureManifold::NumValves; ++g)
 	{
 		const float CX = X0 + ColW * (g + 0.5f);
 		const bool bFed = ADVPressureManifold::Feeds(NearValve, g);
-		Text(FString::Printf(TEXT("Gauge %d"), g + 1), CX, Y0 + S(40.f), bFed ? DVHudColors::Text : DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption, true);
+		Text(FString::Printf(TEXT("Gauge %d"), g + 1), CX, Y0 + S(40.f), bFed ? DVHudColors::Text : DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption, true);
 		const int32 Step = Manifold->GetGauge(g);
 		for (int32 k = 0; k < ADVPressureManifold::Steps; ++k)
 		{
@@ -1502,7 +1571,7 @@ void ADVHUD::DrawManifold(const ADVPressureManifold* Manifold, int32 NearValve)
 		}
 	}
 	Text(FString::Printf(TEXT("Valve %s feeds %s"), *ADVPressureManifold::ValveName(NearValve), NearValve == 1 ? TEXT("all three gauges") : NearValve == 0 ? TEXT("gauges 1 and 2") : TEXT("gauges 2 and 3")),
-		X0 + W * 0.5f, Y0 + S(168.f), DVHudColors::Warn, GEngine->GetSmallFont(), DVType::Caption, true);
+		X0 + W * 0.5f, Y0 + S(168.f), DVHudColors::Warn, DVUI::SmallFont(), DVType::Caption, true);
 }
 
 void ADVHUD::DrawPoints(const ADVGameState* GS, float BelowY)
@@ -1530,7 +1599,7 @@ void ADVHUD::DrawPoints(const ADVGameState* GS, float BelowY)
 		}
 		const APawn* Me = PlayerOwner->GetPawn();
 		const int32 Metres = Me ? FMath::RoundToInt(FVector::Dist(Me->GetActorLocation(), It->GetActorLocation()) / 100.f) : 0;
-		Text(FString::Printf(TEXT("%s  %dm"), *It->Label, Metres), Screen.X, Screen.Y + B + S(4.f), C, GEngine->GetSmallFont(), DVType::Caption, true);
+		Text(FString::Printf(TEXT("%s  %dm"), *It->Label, Metres), Screen.X, Screen.Y + B + S(4.f), C, DVUI::SmallFont(), DVType::Caption, true);
 		if (bVent)
 		{
 			Bar(Screen.X - B, Screen.Y - B - S(8.f), B * 2.f, S(3.f), It->GetHealthFraction(), C);
@@ -1551,7 +1620,7 @@ void ADVHUD::DrawPoints(const ADVGameState* GS, float BelowY)
 			DrawLine(Screen.X - D, Screen.Y, Screen.X, Screen.Y - D, Red, S(2.5f));
 			const APawn* Me = PlayerOwner->GetPawn();
 			const int32 Metres = Me ? FMath::RoundToInt(FVector::Dist(Me->GetActorLocation(), Warden->GetActorLocation()) / 100.f) : 0;
-			Text(FString::Printf(TEXT("WARDEN  %dm"), Metres), Screen.X, Screen.Y + S(14.f), Red, GEngine->GetSmallFont(), DVType::Caption, true);
+			Text(FString::Printf(TEXT("WARDEN  %dm"), Metres), Screen.X, Screen.Y + S(14.f), Red, DVUI::SmallFont(), DVType::Caption, true);
 		}
 	}
 	// One quiet line under the objective: what's still out there, and how many challenges this op holds.
@@ -1570,7 +1639,7 @@ void ADVHUD::DrawPoints(const ADVGameState* GS, float BelowY)
 	}
 	if (!Line.IsEmpty())
 	{
-		Text(Line, Canvas->ClipX * 0.5f, BelowY, DVHudColors::Brass, GEngine->GetSmallFont(), DVType::Caption, true);
+		Text(Line, Canvas->ClipX * 0.5f, BelowY, DVHudColors::Brass, DVUI::SmallFont(), DVType::Caption, true);
 	}
 	// Markers on points close enough to matter (45 m): you find them by exploring, not by following a list.
 	const APawn* Me = GetOwningPawn();
@@ -1589,7 +1658,7 @@ void ADVHUD::DrawPoints(const ADVGameState* GS, float BelowY)
 		const FString Tag = It->Kind == EDVPointKind::Survivor && It->GetProgress() > 0.01f
 			? FString::Printf(TEXT("GETTING OUT  %d%%"), FMath::RoundToInt(It->GetProgress() * 100.f))
 			: FString::Printf(TEXT("%s  %dm"), *It->Label(), FMath::RoundToInt(M));
-		Text(Tag, P.X, P.Y, It->Kind == EDVPointKind::Intel ? DVHudColors::Cyan : DVHudColors::Brass, GEngine->GetSmallFont(), DVType::Caption, true);
+		Text(Tag, P.X, P.Y, It->Kind == EDVPointKind::Intel ? DVHudColors::Cyan : DVHudColors::Brass, DVUI::SmallFont(), DVType::Caption, true);
 	}
 }
 
@@ -1606,93 +1675,155 @@ void ADVHUD::DrawQuartermaster()
 	float Y = Canvas->ClipY * 0.2f;
 	DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.86f), X, Y, W, S(250.f));
 	DeckBand(X, Y, W, S(36.f));
-	Text(TEXT("QUARTERMASTER OKONKWO  -  PAINT SCHEMES"), X + W * 0.5f, Y + S(4.f), DVHudColors::DeckInk, GEngine->GetSmallFont(), DVType::Body, true, false, false);
+	Text(TEXT("QUARTERMASTER OKONKWO  -  PAINT SCHEMES"), X + W * 0.5f, Y + S(4.f), DVHudColors::DeckInk, DVUI::SmallFont(), DVType::Body, true, false, false);
 	Y += S(52.f);
-	Text(FString::Printf(TEXT("Your requisition: %d"), Profile->GetRequisition()), X + S(24.f), Y, DVHudColors::Brass, GEngine->GetMediumFont(), DVType::Emph);
+	Text(FString::Printf(TEXT("Your requisition: %d"), Profile->GetRequisition()), X + S(24.f), Y, DVHudColors::Brass, DVUI::MediumFont(), DVType::Emph);
 	Y += S(44.f);
 	if (PC->ShopPaint < 0)
 	{
-		Text(DVControls::Cap(EDVInput::Interact) + TEXT("  See what's on the shelf"), X + S(24.f), Y, DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph);
+		Text(DVControls::Cap(EDVInput::Interact) + TEXT("  See what's on the shelf"), X + S(24.f), Y, DVHudColors::Text, DVUI::MediumFont(), DVType::Emph);
 	}
 	else
 	{
 		const int32 Price = UDVProfileSubsystem::PaintPrice(PC->ShopPaint);
 		DrawRect(UDVProfileSubsystem::PaintColor(PC->ShopPaint), X + S(24.f), Y, S(56.f), S(56.f));
-		Text(UDVProfileSubsystem::PaintName(PC->ShopPaint), X + S(100.f), Y, DVHudColors::Text, GEngine->GetMediumFont(), DVType::Emph);
+		Text(UDVProfileSubsystem::PaintName(PC->ShopPaint), X + S(100.f), Y, DVHudColors::Text, DVUI::MediumFont(), DVType::Emph);
 		Text(FString::Printf(TEXT("%d requisition   %s"), Price, Profile->GetRequisition() >= Price ? *(DVControls::Cap(EDVInput::Buy) + TEXT(" buy and wear it")) : TEXT("not enough yet")),
-			X + S(100.f), Y + S(32.f), Profile->GetRequisition() >= Price ? DVHudColors::Health : DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
+			X + S(100.f), Y + S(32.f), Profile->GetRequisition() >= Price ? DVHudColors::Health : DVHudColors::Dim, DVUI::SmallFont(), DVType::Body);
 		Y += S(70.f);
-		Text(DVControls::Cap(EDVInput::Interact) + TEXT("  next scheme"), X + S(24.f), Y, DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
+		Text(DVControls::Cap(EDVInput::Interact) + TEXT("  next scheme"), X + S(24.f), Y, DVHudColors::Dim, DVUI::SmallFont(), DVType::Body);
 	}
 	if (!PC->ShopNote.IsEmpty() && GetWorld()->GetRealTimeSeconds() - PC->ShopTime < 5.0)
 	{
-		Text(PC->ShopNote, X + W * 0.5f, Canvas->ClipY * 0.2f + S(262.f), DVHudColors::Warn, GEngine->GetSmallFont(), DVType::Body, true);
+		Text(PC->ShopNote, X + W * 0.5f, Canvas->ClipY * 0.2f + S(262.f), DVHudColors::Warn, DVUI::SmallFont(), DVType::Body, true);
 	}
 	Text(TEXT("Requisition is earned in the field only: operations won, challenges met, intel recovered, wrecks salvaged."),
-		X + W * 0.5f, Canvas->ClipY * 0.2f + S(222.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Caption, true);
+		X + W * 0.5f, Canvas->ClipY * 0.2f + S(222.f), DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption, true);
 }
 
-void ADVHUD::DrawControlsMenu()
+void ADVHUD::DrawCompass(const APawn* Viewer)
 {
-	ADVPlayerController* PC = Cast<ADVPlayerController>(PlayerOwner);
-	if (!PC || !Canvas)
+	if (!Viewer || !PlayerOwner || !PlayerOwner->PlayerCameraManager)
 	{
 		return;
 	}
-	PC->ControlRows.Reset();
-	if (!PC->bControlsOpen)
+	const float CX = Canvas->ClipX * 0.5f;
+	const float Y = S(18.f);
+	const float HalfW = S(320.f);
+	const float Range = 75.f;	// degrees from the centre to each end
+	const FRotator View = PlayerOwner->PlayerCameraManager->GetCameraRotation();
+	const FVector Eye = PlayerOwner->PlayerCameraManager->GetCameraLocation();
+	const float Heading = FRotator::NormalizeAxis(View.Yaw);
+	const auto ScreenX = [&](float Yaw, float& OutAlpha) -> float
 	{
-		return;
-	}
-	UIScale = Canvas->ClipY / 1080.f;
-	const float W = Canvas->ClipX, H = Canvas->ClipY;
-	const DVUI::FStyle Style{ UIScale, 1.3f * DVType::Body * UIScale };
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.72f), 0.f, 0.f, W, H);
-	Text(TEXT("PAUSED"), S(80.f), S(60.f), DVHudColors::Accent, GEngine->GetSmallFont(), DVType::Body);
-	Text(TEXT("Controls"), S(80.f), S(84.f), DVHudColors::Text, GEngine->GetLargeFont(), DVType::Display);
-	Text(TEXT("Click a control, then press the key you want. Esc cancels. Saved automatically."), S(80.f), S(160.f), DVHudColors::Dim, GEngine->GetSmallFont(), DVType::Body);
+		const float D = FRotator::NormalizeAxis(Yaw - Heading);
+		OutAlpha = FMath::Clamp(1.f - (FMath::Abs(D) - Range * 0.7f) / (Range * 0.3f), 0.f, 1.f);	// fade out toward the ends
+		return CX + D / Range * HalfW;
+	};
 
-	// Three columns of groups, each a glass panel of rows: name on the left, the bound key as a button on the right.
-	const TCHAR* Columns[3][2] = { { TEXT("Movement"), TEXT("Combat") }, { TEXT("Squad"), TEXT("Fire support") }, { TEXT("Vehicles"), TEXT("General") } };
-	const float ColW = S(520.f), RowH = S(38.f);
-	float MX = -1.f, MY = -1.f;
-	PC->GetMousePosition(MX, MY);
-	for (int32 Col = 0; Col < 3; ++Col)
+	// The strip: a faint band, ticks every 15 degrees, figures every 45 and the cardinal letters (+X is north).
+	for (int32 i = 0; i < 12; ++i)
 	{
-		const float X = S(80.f) + Col * (ColW + S(40.f));
-		float Y = S(220.f);
-		for (const TCHAR* Group : Columns[Col])
+		const float T = i / 12.f;
+		const float A = 0.32f * FMath::Sin(T * PI);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, A), CX - HalfW + T * 2.f * HalfW, Y - S(4.f), 2.f * HalfW / 12.f + 1.f, S(30.f));
+	}
+	for (int32 Deg = 0; Deg < 360; Deg += 15)
+	{
+		float A = 0.f;
+		const float X = ScreenX(float(Deg), A);
+		if (A <= 0.f)
 		{
-			TArray<int32> Rows;
-			for (int32 i = 0; i < int32(EDVInput::Num); ++i)
-			{
-				if (DVControls::Group(EDVInput(i)) == Group)
-				{
-					Rows.Add(i);
-				}
-			}
-			DVUI::Panel(this, Style, X, Y, ColW, S(52.f) + Rows.Num() * RowH, DVHudColors::Accent);
-			Text(FString(Group).ToUpper(), X + S(20.f), Y + S(12.f), DVHudColors::Accent, GEngine->GetSmallFont(), DVType::Body);
-			Y += S(46.f);
-			for (const int32 i : Rows)
-			{
-				const FBox2D Box(FVector2D(X + ColW - S(170.f), Y + S(2.f)), FVector2D(X + ColW - S(16.f), Y + RowH - S(4.f)));
-				const bool bListening = PC->ListeningFor == i;
-				const bool bHover = Box.IsInside(FVector2D(MX, MY)) || bListening;
-				const bool bChanged = DVControls::Key(EDVInput(i)) != DVControls::DefaultKey(EDVInput(i));
-				Text(DVControls::Name(EDVInput(i)), X + S(20.f), Y + S(6.f), bChanged ? DVHudColors::Gold : DVHudColors::Text, GEngine->GetSmallFont(), DVType::Body);
-				DVUI::Button(this, Style, Box, bListening ? TEXT("PRESS A KEY") : DVControls::Label(EDVInput(i)).ToUpper(),
-					bListening ? DVHudColors::Cyan : FLinearColor(0.95f, 0.69f, 0.12f, 1.f), GEngine->GetSmallFont(), bHover);
-				PC->ControlRows.Emplace(Box, i);
-				Y += RowH;
-			}
-			Y += S(24.f);
+			continue;
+		}
+		const bool bMajor = Deg % 45 == 0;
+		DrawRect(DVHudColors::A(DVHudColors::Text, 0.55f * A), X - S(1.f), Y + (bMajor ? S(16.f) : S(19.f)), S(2.f), bMajor ? S(8.f) : S(5.f));
+		if (bMajor)
+		{
+			const TCHAR* Names[8] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
+			const bool bCardinal = Deg % 90 == 0;
+			Text(Names[Deg / 45], X, Y - S(5.f), DVHudColors::A(bCardinal ? DVHudColors::Text : DVHudColors::Dim, A), bCardinal ? DVUI::MediumFont() : DVUI::SmallFont(),
+				bCardinal ? DVType::Body : DVType::Caption * 0.85f, true);
 		}
 	}
-	const FBox2D Reset(FVector2D(S(80.f), H - S(110.f)), FVector2D(S(380.f), H - S(62.f)));
-	const FBox2D Resume(FVector2D(S(400.f), H - S(110.f)), FVector2D(S(700.f), H - S(62.f)));
-	DVUI::Button(this, Style, Reset, TEXT("RESET TO DEFAULTS"), FLinearColor(0.6f, 0.62f, 0.66f, 1.f), GEngine->GetSmallFont(), Reset.IsInside(FVector2D(MX, MY)));
-	DVUI::Button(this, Style, Resume, TEXT("RESUME"), FLinearColor(0.95f, 0.69f, 0.12f, 1.f), GEngine->GetSmallFont(), Resume.IsInside(FVector2D(MX, MY)), TEXT("Esc"));
-	PC->ControlRows.Emplace(Reset, -2);
-	PC->ControlRows.Emplace(Resume, -3);
+	// Your heading, under a notch at the centre.
+	DrawRect(DVHudColors::Accent, CX - S(1.f), Y + S(26.f), S(2.f), S(8.f));
+	Text(FString::Printf(TEXT("%03d"), (FMath::RoundToInt(Heading) + 360) % 360), CX, Y + S(32.f), DVHudColors::A(DVHudColors::Text, 0.7f), DVUI::SmallFont(), DVType::Caption * 0.8f, true);
+
+	const auto Marker = [&](const FVector& Where, const FLinearColor& Color, float Size, bool bDistance)
+	{
+		const FVector D = Where - Eye;
+		float A = 0.f;
+		float X = ScreenX(D.Rotation().Yaw, A);
+		const bool bOff = A <= 0.f;
+		X = FMath::Clamp(X, CX - HalfW, CX + HalfW);	// off the strip: pinned to the end it's nearest
+		const float MY = Y + S(4.f);
+		const float R = S(Size);
+		const FLinearColor C = DVHudColors::A(Color, bOff ? 0.6f : 1.f);
+		// A small diamond.
+		DrawLine(X, MY - R, X + R, MY, C, FMath::Max(1.f, S(2.f)));
+		DrawLine(X + R, MY, X, MY + R, C, FMath::Max(1.f, S(2.f)));
+		DrawLine(X, MY + R, X - R, MY, C, FMath::Max(1.f, S(2.f)));
+		DrawLine(X - R, MY, X, MY - R, C, FMath::Max(1.f, S(2.f)));
+		DrawRect(C, X - R * 0.35f, MY - R * 0.35f, R * 0.7f, R * 0.7f);
+		if (bDistance && !bOff)
+		{
+			Text(FString::Printf(TEXT("%dm"), FMath::RoundToInt(D.Size() / 100.f)), X, MY + R + S(14.f), C, DVUI::SmallFont(), DVType::Caption * 0.8f, true);
+		}
+	};
+	if (const ADVGameState* GS = GetWorld()->GetGameState<ADVGameState>())
+	{
+		const bool bExtract = GS->bMultiStage && GS->Stage == EDVMissionStage::Extract;
+		if (bExtract && !FVector(GS->ExtractLocation).IsNearlyZero())
+		{
+			Marker(GS->ExtractLocation, DVHudColors::Cyan, 7.f, true);
+		}
+		else if (!FVector(GS->ObjectiveLocation).IsNearlyZero())
+		{
+			Marker(GS->ObjectiveLocation, DVHudColors::Accent, 7.f, true);
+		}
+	}
+	const uint8 Team = Cast<ADVSoldierCharacter>(Viewer) ? Cast<ADVSoldierCharacter>(Viewer)->TeamId : 1;
+	for (TActorIterator<ADVSoldierCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It != Viewer && It->TeamId == Team && !It->IsDead() && !It->GetSoldierName().IsEmpty())
+		{
+			Marker(It->GetActorLocation(), It->IsDowned() ? DVHudColors::Hostile : DVHudColors::Friendly, 4.f, false);
+		}
+	}
+}
+
+void ADVHUD::DrawDamageArcs()
+{
+	const ADVPlayerController* PC = Cast<ADVPlayerController>(PlayerOwner);
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+	const FRotator View = PC->PlayerCameraManager->GetCameraRotation();
+	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
+	for (const ADVPlayerController::FDamageArc& Arc : PC->GetDamageArcs())
+	{
+		const float Age = float(Now - Arc.Time);
+		if (Age < 0.f || Age > 1.6f)
+		{
+			continue;
+		}
+		const float Alpha = FMath::Clamp(1.f - (Age - 0.6f) / 1.f, 0.f, 1.f);
+		const FVector Local = View.UnrotateVector(FVector(Arc.From) - Eye);
+		const float Angle = FMath::Atan2(Local.Y, Local.X);	// 0 ahead, +right
+		const float Radius = S(150.f);
+		const float Spread = FMath::DegreesToRadians(FMath::Clamp(10.f + Arc.Amount * 0.4f, 12.f, 28.f));
+		const int32 Steps = 8;
+		for (int32 i = 0; i < Steps; ++i)
+		{
+			const float A0 = Angle - Spread + 2.f * Spread * i / Steps;
+			const float A1 = Angle - Spread + 2.f * Spread * (i + 1) / Steps;
+			const float Mid = 1.f - FMath::Abs((i + 0.5f) / Steps * 2.f - 1.f);	// thickest in the middle
+			const FLinearColor C(1.f, 0.16f, 0.1f, Alpha * (0.45f + 0.55f * Mid));
+			DrawLine(CX + FMath::Sin(A0) * Radius, CY - FMath::Cos(A0) * Radius, CX + FMath::Sin(A1) * Radius, CY - FMath::Cos(A1) * Radius, C, S(3.f + 4.f * Mid));
+		}
+	}
 }

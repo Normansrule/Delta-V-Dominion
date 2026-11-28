@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows%2064--bit-2ea44f?style=for-the-badge"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.39-blue?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.40-blue?style=for-the-badge">
   <img alt="Engine" src="https://img.shields.io/badge/Unreal%20Engine-5.8-black?style=for-the-badge">
 </p>
 
@@ -34,6 +34,49 @@ is designed in but not yet tested over two machines.
   <img src="docs/media/worlds_grid.jpg" width="720" alt="Four of the twenty worlds: a jungle, a glacier, a crystal field and an ocean of islands">
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
+
+### What's new in 0.40: the graphics and interface overhaul
+
+<p align="center"><img src="docs/media/v040/before_after.jpg" width="640" alt="Tharsis Ridge in 0.39 and 0.40: smooth clay ground and flat boxes before, wind-rippled sand, fractured rock and plated structures after"></p>
+
+- **Every world got a new surface.** A generated library of tiling materials (pebbled earth, fractured layered rock,
+  wind-rippled sand, moss, packed snow, hull plating and cast concrete) now covers every terrain, boulder, building
+  and vehicle. Each one has real relief in its lighting, and each world tints it its own way. The ground blends from
+  soil into rock on the slopes, never visibly tiles, and drifts snow into the hollows on cold worlds.
+- **The world coat.** Dust settles on the tops of everything on Mars and Io, snow on the glacier and the ice worlds,
+  and grime creeps up from the ground on every crate, wall and truck. On the wet worlds, puddles in the low spots
+  mirror the sky, and when a rain squall or monsoon rolls in, the whole map darkens and starts to shine.
+- **Grass.** The green worlds (Gaia, Proxima, Kepler, Hollyhock Vale, Emerald Wake, Tidefall, Breakwater) have
+  meadows of real blades that sway in the wind.
+- **Better light.** Soft sun shadows, a second ground fog that pools in the hollows, the sun glowing through haze,
+  a colour grade per world (cool shadows, warm light), local exposure and stronger contact shadowing. Terrain is four
+  times denser, with metre-scale lumps and hollows, and every boulder has bedding planes and chips.
+- **A title screen.** The game opens on a cinematic title over the turning galaxy: CONTINUE takes you straight into
+  the next operation in the campaign, OPERATIONS opens the galaxy map, and THE KESTREL takes you to the hangar.
+- **A real pause menu and settings.** Esc pauses: resume, settings, controls, restart the operation, the galaxy map,
+  or quit. Settings cover graphics quality (Low to Cinematic), resolution scale, VSync, motion blur, film grain, field
+  of view, mouse sensitivity, invert look and master volume, saved as you change them.
+- **A new HUD.** Condensed military typefaces; a compass across the top with the objective, extraction and your
+  squad on it; health in ten cells with a ghost of what you just lost; a tick for every round in the magazine; and
+  red arcs round the crosshair that point at whoever just shot you.
+- **Two weapons.** Your armoury pick is your primary and you now carry a secondary (the Halberd breacher, or the
+  Kite SMG if the breacher is your primary). **1** and **2** pick, the mouse wheel swaps, and each keeps its own rounds.
+
+<p align="center"><img src="docs/media/v040/title.jpg" width="720" alt="The title screen: DELTA-V DOMINION over the turning galaxy, with Continue, Operations, The Kestrel, Settings, Controls and Quit"></p>
+
+| | |
+|---|---|
+| <img src="docs/media/v040/jungle_fp.jpg" width="420" alt="Emerald Wake: grass under the canopy, light through the trees"> | <img src="docs/media/v040/glacier_fp.jpg" width="420" alt="White Silence: snow drifted into the hollows, snow on the rocks"> |
+| **Emerald Wake**: grass under the canopy | **White Silence**: snow in the hollows and on every rock |
+| <img src="docs/media/v040/hud_mars.jpg" width="420" alt="The new HUD on Tharsis Ridge: compass, objective, health cells, magazine ticks and both weapon slots"> | <img src="docs/media/v040/settings.jpg" width="420" alt="The settings screen: graphics, controls and audio rows with arrows"> |
+| **The new HUD** | **Settings**, from the title or the pause menu |
+
+<p align="center"><img src="docs/media/v040/meadow.gif" width="640" alt="Grass swaying on Kepler-452b"></p>
+
+<p align="center"><img src="docs/media/v040/worlds_grid.jpg" width="720" alt="Nine worlds in 0.40: Ark Fall, Tidefall, Cold Wake, Gaia Falls, Hollyhock Vale, Prism Fall, Iron Hive, Neon Verge in the rain and Brasshaven"></p>
+<p align="center"><sup>Ark Fall, Tidefall, Cold Wake / Gaia Falls, Hollyhock Vale, Prism Fall / Iron Hive, Neon Verge, Brasshaven. All captured in the engine.</sup></p>
+
+<p align="center"><img src="docs/media/v040/pause.jpg" width="640" alt="The pause menu over Tharsis Ridge, with the current objective"></p>
 
 ### What's new in 0.39
 
@@ -169,13 +212,13 @@ They're updated at each milestone with `python Scripts/make_progress_bars.py`.
 
 | Area | Progress | What's built | What's left |
 |---|---|---|---|
-| Combat and squad | <img src="docs/media/progress/combat.svg" width="260" alt="82%"> | GAS weapons, server-checked hits, 3 AI squadmates and orders, revive, stealth, movement kit | Lag-compensated rewind, command wheel |
+| Combat and squad | <img src="docs/media/progress/combat.svg" width="260" alt="85%"> | GAS weapons, two weapon slots, server-checked hits, damage-direction arcs, 3 AI squadmates and orders, revive, stealth, movement kit | Lag-compensated rewind, command wheel |
 | Missions and maps | <img src="docs/media/progress/missions.svg" width="260" alt="66%"> | 15 operations on planet maps plus Boot Camp, including Ironstride, Brasshaven, Hollyhock Vale, Neon Verge and four new worlds (Barnard's Star, Epsilon Eridani, TRAPPIST-1e, Kepler-452b); a valve puzzle, repairs, herding, hacks and a chase | The rest of the campaign's maps |
 | Vehicles | <img src="docs/media/progress/vehicles.svg" width="260" alt="75%"> | Tank, LTV, APC, hoverbike, Raven (hover/jet), Marlin boat, the Kestrel, the Ironstride walker | A space fighter; AI pilots and drivers |
 | Kestrel hub | <img src="docs/media/progress/kestrel.svg" width="260" alt="86%"> | Hangar, war table, armoury, lockers, memorial; fly home and launch out with no loading screen; the hangar remembers | Talking with the crew |
 | Towns and factions | <img src="docs/media/progress/towns.svg" width="260" alt="56%"> | Rook's Rest, Brasshaven's Valve Quarter, Hollyhock Vale, 6 factions with standing, 5 contracts, townsfolk who flee gunfire | Town hubs with contracts on the new worlds |
 | Co-op | <img src="docs/media/progress/coop.svg" width="260" alt="25%"> | Server-authoritative design, replicated combat and vehicles | Not yet played over two machines; sessions through Epic Online Services (EOS), Easy Anti-Cheat |
-| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="15%"> | Kit-bashed geometry, UE5 mannequins, generated materials and sounds | Real character, vehicle and environment art; music |
+| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="30%"> | Generated PBR surface library on every terrain, rock, building and vehicle; world coat (dust, snow, wet); grass; per-world grade; new HUD, title screen and menus; generated sounds | Sculpted character, vehicle and environment models; scanned textures; music |
 | Campaign and story | <img src="docs/media/progress/campaign.svg" width="260" alt="32%"> | Story bible, mission intros, radio chatter, Acts I and II settings, all three Act IV cure worlds | Cinematics, Acts III and IV, the Static virus arc |
 
 ## Roadmap
@@ -197,6 +240,8 @@ They're updated at each milestone with `python Scripts/make_progress_bars.py`.
 - [x] Neon Verge (cyberpunk): relay hacks under fire, the courier chase to the maglev
 - [x] Four more worlds: Iron Hive, Dust Choir, The Architect, Ark Fall
 - [x] Camera-relative vehicle controls: the mouse picks the direction, WASD moves relative to it
+- [x] Graphics overhaul: generated PBR surfaces, the world coat, grass, soft light and a grade per world (0.40)
+- [x] Title screen, pause menu and settings; a new HUD with a compass and damage arcs; two weapon slots (0.40)
 - [ ] Story missions with cinematic briefings
 - [ ] Real art pass: characters, war-frames, vehicles, environments, music
 
@@ -594,16 +639,17 @@ On Linux, try Steam Proton. On a Mac, use a Windows virtual machine or a cloud P
 
 ### First steps
 
-The game opens on the galaxy map:
-1. Click Sol, then press **1** to go aboard the Kestrel.
+The game opens on the title screen. **CONTINUE** drops you into the next operation in the campaign; or:
+1. Pick **THE KESTREL** to go aboard the carrier (or **OPERATIONS** for the galaxy map, then Sol and **1**).
 2. Walk to the war table and press **E** to pick an operation. Boot Camp on Luna teaches the squad orders and
    call-ins.
 3. When an operation ends, press **K** to fly home in a Raven, or **Enter** to redeploy.
 
 ### Controls
 
-The standard PC shooter layout. Press **Esc** at any time for the controls screen: click any control, press the key
-you want, and it is saved and shown on every prompt.
+The standard PC shooter layout. Press **Esc** at any time to pause: from there, **Controls** lists every binding
+(click one, press the key you want, and it is saved and shown on every prompt) and **Settings** has graphics, view,
+mouse and sound options.
 
 <img src="docs/media/controls_screen.jpg" width="640" alt="The controls screen: every binding grouped into movement, combat, squad, fire support, vehicles and general">
 
@@ -617,7 +663,8 @@ you want, and it is saved and shown on every prompt.
 | Middle mouse | Squad: move or attack where you aim | Z / V | Squad: hold / regroup on me |
 | T / X | Squad: suppress / flank target | B / N / H | Orbital strike / supply drop / strafing run |
 | Tab | Galaxy map (after a mission) | K / Enter | Fly home / redeploy (Enter also buys at the quartermaster) |
-| Esc | Pause and controls | 1-4 | Customise your commander at the locker |
+| Esc | Pause menu: settings, controls, restart, quit | 1 / 2 / wheel | Primary / secondary weapon / swap |
+| G | Throw a frag grenade | 1-4 | Customise your commander at the locker |
 | **Driving** | Mouse aims where you go, W toward it, A/D toward the left/right of your view, S back up, Space handbrake, LMB fire | **Flying** | WASD move relative to the camera, Space climb, Ctrl descend, G jet mode, C camera, X flares |
 
 LMB and RMB are the left and right mouse buttons.
@@ -918,9 +965,10 @@ flowchart TD
 
 ## Known limitations
 
-- **Art is kit-bashed.** Characters, vehicles and buildings are assembled from engine primitives with generated
-  materials; there are no sculpted models or scanned textures yet. Photoreal ground needs scanned assets (for example
-  the free Quixel packs) added from the Epic launcher.
+- **Art is kit-bashed.** Characters, vehicles and buildings are assembled from engine primitives. Since 0.40 every
+  surface carries generated PBR materials (relief, wear, dust, snow and wet), but there are no sculpted models or
+  scanned textures yet. Photoreal ground needs scanned assets (for example the free Quixel packs) added from the
+  Epic launcher.
 - **Co-op is designed in but untested** over two machines.
 - **Sound is generated placeholder audio**; only some events have sounds.
 - **Generated missions** reuse each world's layout; their objectives, twists and points of interest change, the

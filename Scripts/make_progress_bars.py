@@ -10,13 +10,13 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "docs", "media", "progress")
 
 # key: (label, percent)
 PROGRESS = {
-    "combat": ("Combat and squad", 82),
+    "combat": ("Combat and squad", 85),
     "missions": ("Missions and maps", 66),
     "vehicles": ("Vehicles", 75),
     "kestrel": ("Kestrel hub", 86),
     "towns": ("Towns and factions", 56),
     "coop": ("Co-op", 25),
-    "art": ("Art and audio", 15),
+    "art": ("Art and audio", 30),
     "campaign": ("Campaign and story", 32),
 }
 

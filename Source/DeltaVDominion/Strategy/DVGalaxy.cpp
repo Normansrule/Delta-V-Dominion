@@ -1,5 +1,8 @@
 #include "Strategy/DVGalaxy.h"
 #include "UI/DVUIStyle.h"
+#include "UI/DVMenus.h"
+#include "Core/DVFx.h"
+#include "Misc/CommandLine.h"
 #include "Core/DVMissions.h"
 #include "Strategy/DVStarSystem.h"
 #include "Core/DVProfileSubsystem.h"
@@ -61,7 +64,167 @@ void ADVGalaxyPlayerController::BeginPlay()
 		DVGalaxyView(0);
 		Focus = TargetFocus;
 		Distance = TargetDistance * 1.6f;	// open with a slow push-in
+		// The first visit of the session opens on the title screen over the turning galaxy.
+		static bool bTitleShown = false;
+		if (!bTitleShown && !FParse::Param(FCommandLine::Get(), TEXT("DVNoTitle")))
+		{
+			bTitleShown = true;
+			DVTitle(1);
+		}
 	}
+	MenuHome = PageNone;	// Back from Settings and Controls returns to the title (or the map), not a pause menu
+}
+
+void ADVGalaxyPlayerController::DVTitle(int32 bShow)
+{
+	bTitle = bShow != 0;
+	TitleOpenedAt = GetWorld()->GetRealTimeSeconds();
+	if (bTitle)
+	{
+		bAutoSpin = true;
+		TargetDistance = 70000.f;
+		Pitch = -24.f;	// a low, cinematic angle across the disc
+	}
+}
+
+void ADVGalaxyPlayerController::ToggleControls()
+{
+	if (ListeningFor >= 0)
+	{
+		ListeningFor = -1;
+		return;
+	}
+	if (bControlsOpen)
+	{
+		CloseMenu();	// back to the title or the map
+	}
+	else if (!bTitle)
+	{
+		DVTitle(1);
+		TitleOpenedAt -= 2.0;	// no fade from black when you come back to it
+	}
+}
+
+void ADVGalaxyPlayerController::CloseMenu()
+{
+	bControlsOpen = false;
+	MenuPage = PageNone;
+	ListeningFor = -1;
+	bShowMouseCursor = true;	// the galaxy map always has a cursor
+}
+
+bool ADVGalaxyPlayerController::FindContinue(ADVStarSystem*& OutSystem, int32& OutOperation, FString& OutMapKey) const
+{
+	const UDVProfileSubsystem* Profile = GetGameInstance() ? GetGameInstance()->GetSubsystem<UDVProfileSubsystem>() : nullptr;
+	FString Target;
+	for (const FString& Key : DVMissions::CampaignMaps())
+	{
+		if (!DVMissions::IsUnlocked(Profile, Key, 0))
+		{
+			break;
+		}
+		if (!DVMissions::IsDone(Profile, Key, 0))
+		{
+			Target = Key;	// the frontier: the first story operation not yet won
+			break;
+		}
+		if (Target.IsEmpty() && DVMissions::CountDone(Profile, Key) < DVMissions::MissionsPerMap)
+		{
+			Target = Key;	// every story so far won: the first world with missions left
+		}
+	}
+	if (Target.IsEmpty())
+	{
+		return false;
+	}
+	for (const TWeakObjectPtr<ADVStarSystem>& Weak : Systems)
+	{
+		if (ADVStarSystem* System = Weak.Get())
+		{
+			for (int32 i = 0; i < System->Operations.Num(); ++i)
+			{
+				if (System->Operations[i].Map.EndsWith(TEXT("/") + Target))
+				{
+					OutSystem = System;
+					OutOperation = i;
+					OutMapKey = Target;
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+void ADVGalaxyPlayerController::HandleMenuAction(int32 Action)
+{
+	switch (Action)
+	{
+	case DVMenuAction::Continue:
+	{
+		ADVStarSystem* System = nullptr;
+		int32 Op = 0;
+		FString Key;
+		if (FindContinue(System, Op, Key))
+		{
+			Select(System, true);
+			LaunchOperation(Op);
+		}
+		return;
+	}
+	case DVMenuAction::Operations:
+		bTitle = false;
+		for (const TWeakObjectPtr<ADVStarSystem>& Weak : Systems)
+		{
+			if (Weak.IsValid() && Weak->bHomeSystem && !Selected.IsValid())
+			{
+				Select(Weak.Get(), false);	// open on Sol's panel so there's a PLAY button in reach at once
+			}
+		}
+		return;
+	case DVMenuAction::Kestrel:
+		if (JumpOut <= 0.0)
+		{
+			JumpOut = GetWorld()->GetRealTimeSeconds();
+			FTimerHandle Handle;
+			GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Maps/Kestrel")));
+			}), 1.1f, false);
+		}
+		return;
+	case DVMenuAction::Back:
+		CloseMenu();
+		return;
+	default:
+		Super::HandleMenuAction(Action);
+		return;
+	}
+}
+
+bool ADVGalaxyPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// The title screen's buttons (menu pages are handled by the base controller).
+	if (bTitle && !bControlsOpen && Params.Event == IE_Pressed && Params.Key == EKeys::LeftMouseButton)
+	{
+		float MX = 0.f, MY = 0.f;
+		GetMousePosition(MX, MY);
+		for (const TPair<FBox2D, int32>& Row : ControlRows)
+		{
+			if (Row.Key.IsInside(FVector2D(MX, MY)))
+			{
+				DVSound::UI(GetWorld(), TEXT("SW_UIConfirm"), 0.6f);
+				HandleMenuAction(Row.Value);
+				return true;
+			}
+		}
+		return true;
+	}
+	if (bTitle && !bControlsOpen && Params.Event == IE_Pressed && Params.Key != EKeys::Escape && !Params.Key.IsMouseButton() && !Params.Key.IsAxis1D() && !Params.Key.IsAxis2D())
+	{
+		return true;	// number keys and WASD don't reach the map under the title
+	}
+	return Super::InputKey(Params);
 }
 
 void ADVGalaxyPlayerController::SetupInputComponent()
@@ -90,6 +253,11 @@ void ADVGalaxyPlayerController::PlayerTick(float DeltaTime)
 	// Mouse: left-drag orbits, right-drag pans. Keyboard: WASD pans, Q/E zoom.
 	float MouseX = 0.f, MouseY = 0.f;
 	GetInputMouseDelta(MouseX, MouseY);
+	if (bTitle || bControlsOpen)
+	{
+		MouseX = MouseY = 0.f;	// under the title and menus the camera just drifts
+		bLeftDown = false;
+	}
 	if (bLeftDown)
 	{
 		DragAmount += FMath::Abs(MouseX) + FMath::Abs(MouseY);
@@ -102,20 +270,23 @@ void ADVGalaxyPlayerController::PlayerTick(float DeltaTime)
 	const FVector Forward = FRotator(0.f, Yaw, 0.f).Vector();
 	const float PanSpeed = Distance * 0.9f;
 	FVector Pan = FVector::ZeroVector;
-	if (IsInputKeyDown(EKeys::RightMouseButton))
+	if (IsInputKeyDown(EKeys::RightMouseButton) && !bTitle && !bControlsOpen)
 	{
 		Pan += (-Right * MouseX - Forward * MouseY) * Distance * 0.004f;
 		bAutoSpin = false;
 	}
-	Pan += Forward * ((IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::S) ? 1.f : 0.f)) * PanSpeed * DeltaTime;
-	Pan += Right * ((IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::A) ? 1.f : 0.f)) * PanSpeed * DeltaTime;
+	if (!bTitle && !bControlsOpen)
+	{
+		Pan += Forward * ((IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::S) ? 1.f : 0.f)) * PanSpeed * DeltaTime;
+		Pan += Right * ((IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::A) ? 1.f : 0.f)) * PanSpeed * DeltaTime;
+	}
 	if (!Pan.IsNearlyZero())
 	{
 		TargetFocus += Pan;
 		bAutoSpin = false;
 	}
-	if (IsInputKeyDown(EKeys::Q)) { Zoom(1.f + 1.5f * DeltaTime); }
-	if (IsInputKeyDown(EKeys::E)) { Zoom(1.f - 0.6f * DeltaTime); }
+	if (!bTitle && !bControlsOpen && IsInputKeyDown(EKeys::Q)) { Zoom(1.f + 1.5f * DeltaTime); }
+	if (!bTitle && !bControlsOpen && IsInputKeyDown(EKeys::E)) { Zoom(1.f - 0.6f * DeltaTime); }
 	if (bAutoSpin)
 	{
 		Yaw += DeltaTime * 2.5f;	// idle drift so the galaxy feels alive on the title screen
@@ -346,11 +517,44 @@ void ADVGalaxyHUD::DrawHUD()
 		const float A = 1.f - FMath::Clamp(float(SinceJump / 2.5), 0.f, 1.f);
 		DrawRect(FLinearColor(0.92f, 0.97f, 1.f, A * A), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 	}
+	// Menus and the title screen sit over the map, which keeps turning behind them.
+	ADVGalaxyPlayerController* MPC = const_cast<ADVGalaxyPlayerController*>(PC);
+	if (MPC->bControlsOpen)
+	{
+		DVMenus::Draw(this, Canvas, MPC);
+		return;
+	}
+	if (MPC->bTitle && PC->JumpOut <= 0.0)
+	{
+		DVMenus::FTitle Info;
+		const UDVProfileSubsystem* Profile = GetGameInstance() ? GetGameInstance()->GetSubsystem<UDVProfileSubsystem>() : nullptr;
+		ADVStarSystem* System = nullptr;
+		int32 Op = 0;
+		FString Key;
+		Info.bCanContinue = MPC->FindContinue(System, Op, Key);
+		if (Info.bCanContinue && System)
+		{
+			const FDVOperation& O = System->Operations[Op];
+			Info.ContinueLine = FString::Printf(TEXT("Operation %s  -  %s"), *O.Name, *O.Location);
+			const int32 Next = DVMissions::NextFor(Profile, Key);
+			if (Next >= 0)
+			{
+				Info.ContinueSub = FString::Printf(TEXT("NEXT: %s"), *DVMissions::Make(Key, Next).Title.ToUpper());
+			}
+		}
+		Info.MissionsTotal = DVMissions::Total();
+		for (const FString& MapKey : DVMissions::CampaignMaps())
+		{
+			Info.MissionsDone += DVMissions::CountDone(Profile, MapKey);
+		}
+		DVMenus::DrawTitle(this, Canvas, MPC, Info, MPC->TitleOpenedAt);
+		return;
+	}
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
-	UFont* Small = GEngine->GetSmallFont();
-	UFont* Medium = GEngine->GetMediumFont();
-	UFont* Large = GEngine->GetLargeFont();
+	UFont* Small = DVUI::SmallFont();
+	UFont* Medium = DVUI::MediumFont();
+	UFont* Large = DVUI::LargeFont();
 
 	// Labels: regions are large and faint; systems show their name when near enough or selected.
 	for (const TWeakObjectPtr<ADVStarSystem>& Weak : PC->GetSystems())
@@ -473,7 +677,7 @@ void ADVGalaxyHUD::DrawHUD()
 	{
 		Text(TEXT("The campaign runs in order: finish the operation before this one to open it."), W * 0.5f, H - S(90.f), FLinearColor(1.f, 0.6f, 0.2f, 1.f), Medium, 1.f, true);
 	}
-	Text(TEXT("[LMB] orbit    [RMB] pan    [Q] [E] zoom    [1] play operation    [H] home    [G] whole galaxy"),
+	Text(TEXT("[LMB] orbit    [RMB] pan    [Q] [E] zoom    [1] play operation    [H] home    [G] whole galaxy    [Esc] menu"),
 		W * 0.5f, H - S(46.f), FLinearColor(0.7f, 0.75f, 0.85f, 0.85f), Small, 1.f, true);
 }
 

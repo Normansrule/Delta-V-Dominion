@@ -311,7 +311,18 @@ def terrain_height(x, y):
             centre = offset + math.sin(x / 1700.0 + offset) * 700.0
             d = abs(y - centre)
             h -= 380.0 * (1.0 - smoothstep(250.0, 650.0, d)) * (1.0 - smoothstep(4800.0, 6200.0, abs(x)))
-    return h
+    return h + micro_relief(x, y)
+
+
+def micro_relief(x, y):
+    """Metre-scale lumps and hollows, so the ground reads as worn earth and not a smooth sheet (v0.40). Kept off the
+    town streets and eased out under the compound, the landing pad and the start, where things stand on it."""
+    if "town" in B["extras"] or "brass" in B["extras"] or "verge" in B["extras"]:
+        return 0.0
+    m = (fbm(x / 650.0, y / 650.0, 3, 77) - 0.5) * 38.0 + (value_noise(x / 170.0, y / 170.0, 79) - 0.5) * 9.0
+    for cx, cy, r in ((3000.0, 0.0, 1300.0), (-5000.0, 2300.0, 1100.0), (-4300.0, 0.0, 600.0)):
+        m *= smoothstep(r * 0.7, r, math.sqrt((x - cx) ** 2 + (y - cy) ** 2))
+    return m
 
 
 # --------------------------------------------------------------------------------------------
@@ -347,13 +358,28 @@ def tex(mat, path, uv, x, y, normal=False):
     return t
 
 
-def new_material(name):
-    path = ENV + "/Materials/" + name
+MAT_VERSION = "6"   # bump when a generated material graph changes: the next build makes fresh assets under the new name
+
+
+def new_material(name, folder=None):
+    """A generated material, created if missing. The v0.40 graphs (names ending V2) carry MAT_VERSION in their asset
+    name, so changing a graph and bumping the version rebuilds them cleanly; older versions are deleted when free."""
+    folder = folder or ENV + "/Materials"
+    if name.endswith("V2"):
+        for old in range(3, int(MAT_VERSION)):
+            stale = "%s/%s_v%d" % (folder, name, old)
+            if lib.does_asset_exist(stale):
+                try:
+                    lib.delete_asset(stale)
+                except Exception:
+                    pass
+        name = "%s_v%s" % (name, MAT_VERSION)
+    path = folder + "/" + name
     if lib.does_asset_exist(path):
         if not REBUILD:
             return lib.load_asset(path), False
         lib.delete_asset(path)
-    return tools.create_asset(name, ENV + "/Materials", unreal.Material, unreal.MaterialFactoryNew()), True
+    return tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew()), True
 
 
 def noise(mat, scale, x, y, func=None, levels=3, lo=0.0, hi=1.0, turbulence=False):
@@ -539,14 +565,506 @@ def make_star_material():
     lib.save_loaded_asset(mat)
     return mat
 
-def tinted(parent_path, name, tint, metallic=None, roughness=None, uv_scale=None):
-    path = SHARED + "/Materials/" + name
+# --------------------------------------------------------------------------------------------
+# Surface library (v0.40): generated PBR textures, triplanar master materials, the world coat
+# --------------------------------------------------------------------------------------------
+# Art/Surfaces holds tiling height-derived textures made by Scripts/make_surface_textures.py. Every material below
+# samples them in world space (no UVs needed, so kit-bashed blocks, rocks and terrain all get the same detail at the
+# same scale) and outputs a world-space normal. MPC_DVWorld carries the world coat that ADVWorldLook sets per map:
+# dust or snow settling on every upward face, wet darkening and puddles, grime creeping up from the ground.
+
+SURF = "/Game/Environment/Surfaces"
+SURFACE_NAMES = ("Ground", "Rock", "Sand", "Moss", "Metal", "Concrete", "Snow")
+
+# Per-world look: the soil the ground is made of, the world coat, grass colours (root, tip) and the colour grade
+# (shadow tint, highlight tint) the post-process pushes toward.
+LOOK = {
+    "mars": dict(soil="Sand", dust=0.6, snow=0.0, wet=0.0, grass=None, shadows=(0.92, 0.96, 1.08), highlights=(1.06, 1.0, 0.92)),
+    "europa": dict(soil="Snow", dust=0.0, snow=0.55, wet=0.0, grass=None, shadows=(0.9, 0.97, 1.12), highlights=(1.0, 1.0, 1.04)),
+    "io": dict(soil="Ground", dust=0.55, snow=0.0, wet=0.0, grass=None, shadows=(0.95, 0.92, 1.0), highlights=(1.08, 1.0, 0.86)),
+    "proxima": dict(soil="Moss", dust=0.2, snow=0.0, wet=0.25, grass=((0.03, 0.035, 0.012), (0.16, 0.13, 0.05)), shadows=(0.92, 0.94, 1.08), highlights=(1.08, 0.98, 0.9)),
+    "ceres": dict(soil="Ground", dust=0.25, snow=0.0, wet=0.35, grass=None, shadows=(0.9, 0.95, 1.15), highlights=(1.0, 0.98, 1.05)),
+    "gaia": dict(soil="Moss", dust=0.1, snow=0.0, wet=0.2, grass=((0.02, 0.04, 0.012), (0.12, 0.2, 0.05)), shadows=(0.93, 0.97, 1.06), highlights=(1.05, 1.02, 0.95)),
+    "breakwater": dict(soil="Ground", dust=0.15, snow=0.0, wet=0.45, grass=((0.03, 0.04, 0.015), (0.14, 0.17, 0.07)), shadows=(0.9, 0.96, 1.1), highlights=(1.08, 1.0, 0.9)),
+    "rooksrest": dict(soil="Sand", dust=0.55, snow=0.0, wet=0.0, grass=None, shadows=(0.92, 0.95, 1.08), highlights=(1.08, 1.0, 0.9)),
+    "ironstride": dict(soil="Sand", dust=0.65, snow=0.0, wet=0.0, grass=None, shadows=(0.93, 0.96, 1.06), highlights=(1.06, 1.0, 0.92)),
+    "brasshaven": dict(soil="Ground", dust=0.35, snow=0.0, wet=0.3, grass=None, shadows=(0.94, 0.95, 1.05), highlights=(1.08, 1.0, 0.88)),
+    "hollyhock": dict(soil="Moss", dust=0.0, snow=0.0, wet=0.15, grass=((0.02, 0.05, 0.012), (0.16, 0.3, 0.06)), shadows=(0.95, 0.97, 1.05), highlights=(1.05, 1.02, 0.95)),
+    "neonverge": dict(soil="Concrete", dust=0.0, snow=0.0, wet=0.85, grass=None, shadows=(0.92, 0.96, 1.12), highlights=(1.04, 0.98, 1.04)),
+    "barnard": dict(soil="Ground", dust=0.2, snow=0.5, wet=0.0, grass=None, shadows=(0.92, 0.95, 1.1), highlights=(1.08, 0.98, 0.9)),
+    "eridani": dict(soil="Ground", dust=0.5, snow=0.0, wet=0.0, grass=None, shadows=(0.95, 0.97, 1.05), highlights=(1.04, 1.0, 0.95)),
+    "trappist": dict(soil="Ground", dust=0.15, snow=0.45, wet=0.0, grass=None, shadows=(0.95, 0.92, 1.1), highlights=(1.08, 0.97, 0.95)),
+    "kepler": dict(soil="Moss", dust=0.05, snow=0.0, wet=0.3, grass=((0.02, 0.035, 0.01), (0.13, 0.19, 0.045)), shadows=(0.93, 0.97, 1.05), highlights=(1.04, 1.02, 0.95)),
+    "glacier": dict(soil="Snow", dust=0.0, snow=0.8, wet=0.0, grass=None, shadows=(0.88, 0.96, 1.15), highlights=(1.04, 1.0, 0.96)),
+    "crystal": dict(soil="Ground", dust=0.1, snow=0.0, wet=0.2, grass=None, shadows=(0.96, 0.9, 1.12), highlights=(1.06, 0.96, 1.02)),
+    "jungle": dict(soil="Moss", dust=0.0, snow=0.0, wet=0.6, grass=((0.015, 0.035, 0.01), (0.09, 0.17, 0.035)), shadows=(0.92, 0.98, 1.04), highlights=(1.04, 1.04, 0.92)),
+    "ocean": dict(soil="Sand", dust=0.2, snow=0.0, wet=0.3, grass=((0.04, 0.045, 0.02), (0.22, 0.24, 0.1)), shadows=(0.9, 0.97, 1.1), highlights=(1.05, 1.02, 0.95)),
+}
+
+
+def look():
+    name = [k for k, v in BIOMES.items() if v is B][0]
+    return LOOK.get(name, LOOK["mars"])
+
+
+def import_surfaces():
+    """Imports Art/Surfaces once (or again with -rebuild): masks as linear, normals as BC5 normal maps."""
+    import os
+    root = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), "Art", "Surfaces")
+    tasks = []
+    for name in SURFACE_NAMES:
+        for suffix in ("M", "N"):
+            asset = "T_%s_%s" % (name, suffix)
+            if lib.does_asset_exist(SURF + "/" + asset) and not REBUILD and "-surfaces" not in sys.argv:
+                continue
+            src = os.path.join(root, asset + ".png")
+            if not os.path.exists(src):
+                raise RuntimeError("missing %s (run: python Scripts/make_surface_textures.py)" % src)
+            task = unreal.AssetImportTask()
+            task.set_editor_property("filename", src)
+            task.set_editor_property("destination_path", SURF)
+            task.set_editor_property("destination_name", asset)
+            task.set_editor_property("automated", True)
+            task.set_editor_property("replace_existing", True)
+            task.set_editor_property("save", False)
+            tasks.append(task)
+    if tasks:
+        tools.import_asset_tasks(tasks)
+        for task in tasks:
+            asset = task.get_editor_property("destination_name")
+            t = lib.load_asset(SURF + "/" + asset)
+            if asset.endswith("_N"):
+                t.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+                t.set_editor_property("srgb", False)
+            else:
+                t.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+                t.set_editor_property("srgb", False)
+            t.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
+            lib.save_loaded_asset(t)
+        log("surfaces imported %d" % len(tasks))
+
+
+def world_collection():
+    path = SURF + "/MPC_DVWorld"
+    if lib.does_asset_exist(path):
+        return lib.load_asset(path)
+    mpc = tools.create_asset("MPC_DVWorld", SURF, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
+    scalars = []
+    for name in ("Dust", "Snow", "Wet"):
+        p = unreal.CollectionScalarParameter()
+        p.set_editor_property("parameter_name", name)
+        p.set_editor_property("default_value", 0.0)
+        scalars.append(p)
+    v = unreal.CollectionVectorParameter()
+    v.set_editor_property("parameter_name", "DustColor")
+    v.set_editor_property("default_value", unreal.LinearColor(0.3, 0.22, 0.15, 1.0))
+    mpc.set_editor_property("scalar_parameters", scalars)
+    mpc.set_editor_property("vector_parameters", [v])
+    lib.save_loaded_asset(mpc)
+    return mpc
+
+
+def custom(mat, code, inputs, outputs, x, y, out_type=None):
+    """A Custom HLSL node: inputs is [(name, expression, output_name)], outputs the extra (name, type) pins."""
+    c = expr(mat, unreal.MaterialExpressionCustom, x, y)
+    c.set_editor_property("output_type", out_type or unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    c.set_editor_property("description", "DVSurface")
+    pins = []
+    for name, _, _ in inputs:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        pins.append(ci)
+    c.set_editor_property("inputs", pins)
+    extra = []
+    for name, kind in outputs:
+        co = unreal.CustomOutput()
+        co.set_editor_property("output_name", name)
+        co.set_editor_property("output_type", kind)
+        extra.append(co)
+    c.set_editor_property("additional_outputs", extra)
+    c.set_editor_property("code", code)
+    for name, src, out in inputs:
+        if src is not None:
+            mel.connect_material_expressions(src, out, c, name)
+    return c
+
+
+def flag_usage(mat):
+    """Materials used on instanced scatter and Nanite meshes must say so, or a packaged game falls back to the default."""
+    for usage in ("MATUSAGE_INSTANCED_STATIC_MESHES", "MATUSAGE_NANITE"):
+        if hasattr(unreal.MaterialUsage, usage):
+            try:
+                mel.set_material_usage(mat, getattr(unreal.MaterialUsage, usage))
+            except Exception as err:
+                log("usage %s skipped (%s)" % (usage, err))
+
+
+def texobj(mat, name, x, y):
+    return expr(mat, unreal.MaterialExpressionTextureObject, x, y, texture=lib.load_asset(SURF + "/" + name))
+
+
+def collection(mat, mpc, name, x, y):
+    e = expr(mat, unreal.MaterialExpressionCollectionParameter, x, y)
+    e.set_editor_property("collection", mpc)
+    e.set_editor_property("parameter_name", name)
+    return e
+
+
+F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
+F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
+
+# Shared HLSL: sample a packed mask + BC5 normal pair triplanar, returning the blended masks and a world normal
+# (UDN-style: each projection's tangent normal tilts the geometric normal along that projection's two axes).
+HLSL_TRIPLANAR = r"""
+float3 n = normalize(N);
+float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
+float2 ux = WP.yz * Scale, uy = WP.xz * Scale, uz = WP.xy * Scale;
+float4 mx = Texture2DSample(MaskT, MaskTSampler, ux), my = Texture2DSample(MaskT, MaskTSampler, uy), mz = Texture2DSample(MaskT, MaskTSampler, uz);
+float4 m = mx * w.x + my * w.y + mz * w.z;
+float2 tx = Texture2DSample(NrmT, NrmTSampler, ux).xy * 2 - 1, ty = Texture2DSample(NrmT, NrmTSampler, uy).xy * 2 - 1, tz = Texture2DSample(NrmT, NrmTSampler, uz).xy * 2 - 1;
+float3 wn = normalize(float3(n.x, n.y + tx.x, n.z + tx.y) * w.x + float3(n.x + ty.x, n.y, n.z + ty.y) * w.y + float3(n.x + tz.x, n.y + tz.y, n.z) * w.z);
+"""
+
+
+def make_surface_master():
+    """M_DVSurfaceV2: the master every kit-bashed structure and vehicle material instances. Metal plating or cast
+    concrete by MetallicAmount, tinted by TintColor, with grime at the foot of each object and the world coat on top."""
+    mat, fresh = new_material("M_DVSurfaceV2", SURF)
+    if not fresh:
+        return mat
+    mpc = world_collection()
+    mat.set_editor_property("tangent_space_normal", False)
+    tint = expr(mat, unreal.MaterialExpressionVectorParameter, -1600, -600, parameter_name="TintColor", default_value=unreal.LinearColor(0.4, 0.4, 0.4, 1))
+    metal = expr(mat, unreal.MaterialExpressionScalarParameter, -1600, -450, parameter_name="MetallicAmount", default_value=0.0)
+    rough = expr(mat, unreal.MaterialExpressionScalarParameter, -1600, -350, parameter_name="RoughnessAmount", default_value=0.7)
+    scale = expr(mat, unreal.MaterialExpressionScalarParameter, -1600, -250, parameter_name="DetailScale", default_value=1.0)
+    # Sampled in the object's own frame (scaled back to centimetres), so the plating rides along on vehicles instead
+    # of swimming through them, and a stretched block keeps square panels.
+    code = r"""
+float3 S = float3(length(AxX), length(AxY), length(AxZ));
+float3 P = LP * S;
+float3 n = normalize(NL);
+float3 nw = normalize(NW);
+float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
+float isMetal = saturate(Metallic * 2.0);
+float s = Scale / lerp(300.0, 200.0, isMetal);
+float2 ux = P.yz * s, uy = P.xz * s, uz = P.xy * s;
+float4 cm = Texture2DSample(MetM, MetMSampler, ux) * w.x + Texture2DSample(MetM, MetMSampler, uy) * w.y + Texture2DSample(MetM, MetMSampler, uz) * w.z;
+float4 cc = Texture2DSample(ConM, ConMSampler, ux) * w.x + Texture2DSample(ConM, ConMSampler, uy) * w.y + Texture2DSample(ConM, ConMSampler, uz) * w.z;
+float4 m = lerp(cc, cm, isMetal);
+float2 mx = lerp(Texture2DSample(ConN, ConNSampler, ux).xy, Texture2DSample(MetN, MetNSampler, ux).xy, isMetal) * 2 - 1;
+float2 my = lerp(Texture2DSample(ConN, ConNSampler, uy).xy, Texture2DSample(MetN, MetNSampler, uy).xy, isMetal) * 2 - 1;
+float2 mz = lerp(Texture2DSample(ConN, ConNSampler, uz).xy, Texture2DSample(MetN, MetNSampler, uz).xy, isMetal) * 2 - 1;
+float3 wn = normalize(float3(n.x, n.y + mx.x, n.z + mx.y) * w.x + float3(n.x + my.x, n.y, n.z + my.y) * w.y + float3(n.x + mz.x, n.y + mz.y, n.z) * w.z);
+float3 col = Tint * saturate(m.r * 2.0);
+float r = saturate(Rough * (0.55 + m.b * 0.9));
+// Grime climbs about a metre up from the bottom of every object, patchy with the texture's own variation.
+float bottom = ObjPos.z - ObjSize.z * 0.5;
+float g = saturate(1.0 - (WP.z - bottom) / 110.0);
+g = g * g * saturate(0.6 + (1.0 - m.a) * 0.8);
+col = lerp(col, col * 0.45 + DustCol * 0.12, g * 0.75);
+r = lerp(r, 0.95, g * 0.5);
+// The world coat: dust or snow settles on upward faces, thicker in the texture's low spots.
+float up = saturate((nw.z - 0.45) * 3.0);
+float dust = saturate(Dust * up * (1.25 - m.a * 0.6));
+col = lerp(col, DustCol, dust * 0.85);
+r = lerp(r, 0.95, dust);
+float snow = saturate(Snow * 1.6 * saturate((nw.z - 0.3) * 2.5) - m.a * 0.25);
+col = lerp(col, float3(0.82, 0.85, 0.9), snow);
+r = lerp(r, 0.62, snow);
+// Wet: darker and glossier everywhere, mirror puddles in the low spots of upward faces.
+col *= lerp(1.0, 0.62, Wet * (1.0 - snow));
+r = lerp(r, r * 0.35, Wet);
+float puddle = saturate((0.42 - m.a) * 8.0) * up * Wet;
+r = lerp(r, 0.05, puddle);
+Nrm = normalize(lerp(wn, n, saturate(puddle + snow * 0.6)));
+Rgh = r;
+Mtl = Metallic * (1.0 - saturate(dust + snow + g * 0.5));
+AOo = lerp(1.0, m.g, 0.85);
+return col;
+"""
+    wp = expr(mat, unreal.MaterialExpressionWorldPosition, -1900, 0)
+    lp = expr(mat, unreal.MaterialExpressionTransformPosition, -1700, 0,
+              transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
+              transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+    mel.connect_material_expressions(wp, "", lp, "")
+    vn = expr(mat, unreal.MaterialExpressionVertexNormalWS, -1900, 100)
+    nl = expr(mat, unreal.MaterialExpressionTransform, -1700, 100,
+              transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
+              transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_LOCAL)
+    mel.connect_material_expressions(vn, "", nl, "")
+    axes = []
+    for i, v in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
+        ax = expr(mat, unreal.MaterialExpressionTransform, -1700, 200 + i * 80,
+                  transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
+                  transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        mel.connect_material_expressions(const3(mat, v, -1900, 200 + i * 80), "", ax, "")
+        axes.append(ax)
+    op = expr(mat, unreal.MaterialExpressionObjectPositionWS, -1600, 450)
+    ob = expr(mat, unreal.MaterialExpressionObjectBounds, -1600, 520)
+    c = custom(mat, code, [
+        ("WP", wp, ""), ("LP", lp, ""), ("NL", nl, ""), ("NW", vn, ""), ("AxX", axes[0], ""), ("AxY", axes[1], ""), ("AxZ", axes[2], ""),
+        ("ObjPos", op, ""), ("ObjSize", ob, ""),
+        ("Tint", tint, ""), ("Metallic", metal, ""), ("Rough", rough, ""), ("Scale", scale, ""),
+        ("MetM", texobj(mat, "T_Metal_M", -1300, 400), ""), ("MetN", texobj(mat, "T_Metal_N", -1300, 550), ""),
+        ("ConM", texobj(mat, "T_Concrete_M", -1300, 700), ""), ("ConN", texobj(mat, "T_Concrete_N", -1300, 850), ""),
+        ("Dust", collection(mat, mpc, "Dust", -1300, -700), ""), ("Snow", collection(mat, mpc, "Snow", -1300, -600), ""),
+        ("Wet", collection(mat, mpc, "Wet", -1300, -500), ""), ("DustCol", collection(mat, mpc, "DustColor", -1300, -400), ""),
+    ], [("Nrm", F3), ("Rgh", F1), ("Mtl", F1), ("AOo", F1)], -800, 0)
+    # The normal comes out in the object's frame: back to world space for the pixel.
+    nw_out = expr(mat, unreal.MaterialExpressionTransform, -500, 100,
+                  transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
+                  transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    mel.connect_material_expressions(c, "Nrm", nw_out, "")
+    nrm = expr(mat, unreal.MaterialExpressionNormalize, -350, 100)
+    mel.connect_material_expressions(nw_out, "", nrm, "")
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(c, "Rgh", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c, "Mtl", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c, "AOo", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    flag_usage(mat)
+    mel.recompile_material(mat)
+    lib.save_loaded_asset(mat)
+    log("M_DVSurfaceV2 built")
+    return mat
+
+
+def make_terrain_material_v2():
+    """Ground for this world: its soil (sand ripples, pebbled earth, moss or snow) projected from above at two scales
+    and angles so it never visibly tiles, fractured rock triplanar on the slopes blended by height, kilometre-scale
+    tone, snow in the hollows on cold worlds and puddles on wet ones."""
+    mat, fresh = new_material("M_TerrainV2")
+    if not fresh:
+        return mat
+    L = look()
+    mat.set_editor_property("tangent_space_normal", False)
+    soil = L["soil"]
+    code = r"""
+float3 n = normalize(N);
+float2 uv1 = WP.xy / 320.0;
+float2 uv2 = float2(WP.x * 0.8 - WP.y * 0.6, WP.x * 0.6 + WP.y * 0.8) / 1170.0;
+float4 s1 = Texture2DSample(SoilM, SoilMSampler, uv1);
+float4 s2 = Texture2DSample(SoilM, SoilMSampler, uv2);
+float macro = Texture2DSample(RockM, RockMSampler, WP.xy / 14000.0).a;
+float mid = Texture2DSample(SoilM, SoilMSampler, WP.xy / 5300.0).r;
+float k = 0.3 + 0.35 * saturate(mid * 1.8 - 0.4);
+float4 sm = lerp(s1, s2, k);
+float2 a1 = Texture2DSample(SoilN, SoilNSampler, uv1).xy * 2 - 1;
+float2 b2 = Texture2DSample(SoilN, SoilNSampler, uv2).xy * 2 - 1;
+float2 a2 = float2(0.8 * b2.x + 0.6 * b2.y, -0.6 * b2.x + 0.8 * b2.y);   // back out of the rotated projection
+float2 sg = lerp(a1, a2, k) * SoilK;
+float3 nTop = normalize(float3(n.xy + sg, n.z));
+// Rock, triplanar at 6 m, with a 40 m layer for the big shapes.
+float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
+float rs = 1.0 / 600.0;
+float2 ux = WP.yz * rs, uy = WP.xz * rs, uz = WP.xy * rs;
+float4 rm = Texture2DSample(RockM, RockMSampler, ux) * w.x + Texture2DSample(RockM, RockMSampler, uy) * w.y + Texture2DSample(RockM, RockMSampler, uz) * w.z;
+float big = Texture2DSample(RockM, RockMSampler, WP.xz / 4000.0).a * w.y + Texture2DSample(RockM, RockMSampler, WP.yz / 4000.0).a * w.x + Texture2DSample(RockM, RockMSampler, WP.xy / 4000.0).a * w.z;
+float2 tx = Texture2DSample(RockN, RockNSampler, ux).xy * 2 - 1, ty = Texture2DSample(RockN, RockNSampler, uy).xy * 2 - 1, tz = Texture2DSample(RockN, RockNSampler, uz).xy * 2 - 1;
+float3 rn = normalize(float3(n.x, n.y + tx.x, n.z + tx.y) * w.x + float3(n.x + ty.x, n.y, n.z + ty.y) * w.y + float3(n.x + tz.x, n.y + tz.y, n.z) * w.z);
+// Slope and height blend: rock shows on the steep ground and pushes through where its relief is high.
+float steep = saturate((0.86 - n.z) / 0.16);
+float blend = saturate(steep * 1.5 - 0.25 + (rm.a - sm.a) * 0.9 * steep + (big - 0.5) * 0.5 * steep);
+float3 soilCol = lerp(SoilB, SoilA, pow(saturate(macro * 1.25), 1.4)) * saturate(sm.r * 2.0) * (0.85 + mid * 0.3);
+float3 rockCol = lerp(RockDark, RockLight, saturate(rm.r * 1.2)) * 0.6 + Slope * (0.35 + rm.r * 0.9) * 0.6;
+rockCol *= 0.8 + big * 0.4;
+float3 col = lerp(soilCol, rockCol, blend);
+float r = lerp(sm.b, rm.b, blend);
+float ao = lerp(sm.g, rm.g, blend);
+float3 nn = normalize(lerp(nTop, rn, blend));
+// Snow drifts into hollows and onto flat ground first.
+float snow = saturate(Snow * 1.8 * saturate((n.z - 0.55) * 3.0) - sm.a * 0.5 * (1.0 - blend) - blend * 0.6);
+float4 sn = Texture2DSample(SnowM, SnowMSampler, WP.xy / 400.0);
+float2 sng = Texture2DSample(SnowN, SnowNSampler, WP.xy / 400.0).xy * 2 - 1;
+col = lerp(col, float3(0.8, 0.84, 0.9) * (0.85 + sn.r * 0.3), snow);
+r = lerp(r, 0.55 + sn.b * 0.2, snow);
+nn = normalize(lerp(nn, normalize(float3(n.xy + sng * 0.6, n.z)), snow));
+// Wet ground darkens, and the low spots hold puddles that mirror the sky.
+col *= lerp(1.0, 0.6, Wet * (1.0 - snow));
+r = lerp(r, r * 0.45, Wet);
+float puddle = saturate((0.34 - sm.a) * 7.0) * Wet * (1.0 - blend) * saturate(n.z * 4.0 - 3.0) * saturate(mid * 2.5 - 0.6);
+r = lerp(r, 0.04, puddle);
+col *= 1.0 - puddle * 0.35;
+nn = normalize(lerp(nn, n, puddle));
+Nrm = nn;
+Rgh = r;
+AOo = lerp(1.0, ao, 0.9);
+return col;
+"""
+    wp = expr(mat, unreal.MaterialExpressionWorldPosition, -1600, 0)
+    vn = expr(mat, unreal.MaterialExpressionVertexNormalWS, -1600, 100)
+    c = custom(mat, code, [
+        ("WP", wp, ""), ("N", vn, ""),
+        ("SoilM", texobj(mat, "T_%s_M" % soil, -1300, 300), ""), ("SoilN", texobj(mat, "T_%s_N" % soil, -1300, 450), ""),
+        ("RockM", texobj(mat, "T_Rock_M", -1300, 600), ""), ("RockN", texobj(mat, "T_Rock_N", -1300, 750), ""),
+        ("SnowM", texobj(mat, "T_Snow_M", -1300, 900), ""), ("SnowN", texobj(mat, "T_Snow_N", -1300, 1050), ""),
+        ("SoilA", const3(mat, B["sand_a"], -1300, -600), ""), ("SoilB", const3(mat, B["sand_b"], -1300, -500), ""),
+        ("Slope", const3(mat, B["slope_rock"], -1300, -400), ""), ("RockDark", const3(mat, B["rock_dark"], -1300, -300), ""),
+        ("RockLight", const3(mat, B["rock_light"], -1300, -200), ""),
+        ("Snow", expr(mat, unreal.MaterialExpressionConstant, -1300, -100, r=L["snow"] * (0.4 if soil == "Snow" else 1.0)), ""),
+        ("Wet", expr(mat, unreal.MaterialExpressionConstant, -1300, 0, r=L["wet"]), ""),
+        ("SoilK", expr(mat, unreal.MaterialExpressionConstant, -1300, 100, r={"Snow": 2.4, "Sand": 1.0}.get(soil, 1.3)), ""),
+    ], [("Nrm", F3), ("Rgh", F1), ("AOo", F1)], -800, 0)
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(c, "Nrm", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(c, "Rgh", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c, "AOo", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    flag_usage(mat)
+    mel.recompile_material(mat)
+    lib.save_loaded_asset(mat)
+    return mat
+
+
+def make_rock_material_v2():
+    """Boulders, outcrops and the horizon ranges: fractured strata triplanar at 4 m with a 50 m layer, this world's
+    rock colours, and its soil (or snow) settled on the tops."""
+    mat, fresh = new_material("M_RockV2")
+    if not fresh:
+        return mat
+    L = look()
+    mat.set_editor_property("tangent_space_normal", False)
+    code = HLSL_TRIPLANAR + r"""
+float big = Texture2DSample(MaskT, MaskTSampler, WP.xz / 5000.0).a * w.y + Texture2DSample(MaskT, MaskTSampler, WP.yz / 5000.0).a * w.x + Texture2DSample(MaskT, MaskTSampler, WP.xy / 5000.0).a * w.z;
+float3 col = lerp(RockDark, RockLight, saturate(m.r * 1.15 + (big - 0.5) * 0.5));
+col *= 0.75 + big * 0.5;
+float r = m.b;
+float top = saturate((wn.z - 0.5) * 3.0) * saturate(1.1 - m.a * 0.9);
+float coat = saturate(top * (0.55 + Dust * 0.6));
+col = lerp(col, SoilA * 0.9, coat * (1.0 - Snow));
+float snow = saturate(Snow * 2.0 * saturate((wn.z - 0.35) * 2.5) - m.a * 0.3);
+col = lerp(col, float3(0.8, 0.84, 0.9), snow);
+r = lerp(r, 0.6, snow);
+col *= lerp(1.0, 0.65, Wet * (1.0 - snow));
+r = lerp(r, r * 0.4, Wet);
+Nrm = normalize(lerp(wn, n, snow * 0.5));
+Rgh = r;
+AOo = lerp(1.0, m.g, 0.9);
+return col;
+"""
+    wp = expr(mat, unreal.MaterialExpressionWorldPosition, -1600, 0)
+    vn = expr(mat, unreal.MaterialExpressionVertexNormalWS, -1600, 100)
+    c = custom(mat, code, [
+        ("WP", wp, ""), ("N", vn, ""), ("Scale", expr(mat, unreal.MaterialExpressionConstant, -1300, 200, r=1.0 / 420.0), ""),
+        ("MaskT", texobj(mat, "T_Rock_M", -1300, 300), ""), ("NrmT", texobj(mat, "T_Rock_N", -1300, 450), ""),
+        ("RockDark", const3(mat, B["rock_dark"], -1300, -300), ""), ("RockLight", const3(mat, B["rock_light"], -1300, -200), ""),
+        ("SoilA", const3(mat, B["sand_a"], -1300, -500), ""),
+        ("Dust", expr(mat, unreal.MaterialExpressionConstant, -1300, -100, r=L["dust"]), ""),
+        ("Snow", expr(mat, unreal.MaterialExpressionConstant, -1300, 0, r=L["snow"]), ""),
+        ("Wet", expr(mat, unreal.MaterialExpressionConstant, -1300, 100, r=L["wet"]), ""),
+    ], [("Nrm", F3), ("Rgh", F1), ("AOo", F1)], -800, 0)
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(c, "Nrm", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(c, "Rgh", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c, "AOo", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    flag_usage(mat)
+    mel.recompile_material(mat)
+    lib.save_loaded_asset(mat)
+    return mat
+
+
+def make_grass_material():
+    """Grass blades: two-sided foliage, dark at the root to this world's tip colour, each clump its own shade, and a
+    slow sway that grows toward the tips."""
+    L = look()
+    mat, fresh = new_material("M_GrassV2")
+    if not fresh:
+        return mat
+    root, tip = L["grass"]
+    tip = tuple(min(1.0, c * 1.5) for c in tip)      # tips catch the light
+    root = tuple(max(r, t * 0.45) for r, t in zip(root, tip))   # and the roots aren't black: the blades are lit through
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    mat.set_editor_property("two_sided", True)
+    code = r"""
+float t = saturate(LocalPos.z / 55.0);
+float3 col = lerp(Root, Tip, sqrt(t)) * lerp(0.75, 1.25, Rand);
+col = lerp(col, col.gbr * 0.6 + col * 0.6, 0.15 * frac(Rand * 7.3));
+SSS = col * 0.9;
+Rgh = 0.7;
+AOo = lerp(0.6, 1.0, t);
+return col;
+"""
+    lp = expr(mat, unreal.MaterialExpressionLocalPosition, -1600, 0)
+    setp(lp, "local_origin", unreal.LocalPositionOrigin.INSTANCE)    # each clump's own frame, not the scatter actor's
+    rnd = expr(mat, unreal.MaterialExpressionPerInstanceRandom, -1600, 100)
+    c = custom(mat, code, [("LocalPos", lp, ""), ("Rand", rnd, ""), ("Root", const3(mat, root, -1300, -200), ""),
+                           ("Tip", const3(mat, tip, -1300, -100), "")], [("SSS", F3), ("Rgh", F1), ("AOo", F1)], -800, 0)
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(c, "SSS", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.connect_material_property(c, "Rgh", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c, "AOo", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    sway = r"""
+float t = saturate(LocalPos.z / 55.0);
+float ph = Time * 1.7 + WP.x / 420.0 + WP.y / 610.0;
+float g = sin(ph) * 0.6 + sin(ph * 2.3 + 1.7) * 0.25;
+return float3(g * 6.0, g * 3.0, 0) * t * t;
+"""
+    wpo = custom(mat, sway, [("LocalPos", expr(mat, unreal.MaterialExpressionLocalPosition, -1600, 500), ""),
+                             ("Time", expr(mat, unreal.MaterialExpressionTime, -1600, 600), ""),
+                             ("WP", expr(mat, unreal.MaterialExpressionWorldPosition, -1600, 700), "")], [], -800, 500)
+    mel.connect_material_property(wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    flag_usage(mat)
+    mel.recompile_material(mat)
+    lib.save_loaded_asset(mat)
+    return mat
+
+
+def make_grass_mesh():
+    """A clump of 44 bent, tapering blades, 25-55 cm, as one Nanite mesh (built once, shared by every world)."""
+    path = SURF + "/SM_GrassClumpV2"
     if lib.does_asset_exist(path) and not REBUILD:
         return lib.load_asset(path)
+    rng = random.Random(404)
+    dm = unreal.DynamicMesh()
+    opts = unreal.GeometryScriptPrimitiveOptions()
+    for i in range(44):
+        blade = unreal.DynamicMesh()
+        h = rng.uniform(25.0, 55.0)
+        gs.GeometryScript_Primitives.append_box(blade, opts, unreal.Transform(location=unreal.Vector(0, 0, h * 0.5)), rng.uniform(3.0, 5.0), 0.25, h, 0, 0, 5)
+        _, positions, _ = gs.GeometryScript_MeshQueries.get_all_vertex_positions(blade, False)
+        pts = list(gs.GeometryScript_List.convert_vector_list_to_array(positions))
+        yaw = rng.uniform(0, 2 * math.pi)
+        lean = rng.uniform(0.15, 0.55)
+        r = rng.uniform(0, 16.0) ** 0.9
+        a = rng.uniform(0, 2 * math.pi)
+        bx, by = math.cos(a) * r, math.sin(a) * r
+        lx, ly = math.cos(a + rng.uniform(-0.6, 0.6)), math.sin(a + rng.uniform(-0.6, 0.6))   # blades lean outward
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        for k, p in enumerate(pts):
+            t = max(0.0, min(1.0, p.z / h))
+            px = p.x * (1.0 - 0.9 * t)                      # taper to a point
+            qx, qy = px * cy - p.y * sy, px * sy + p.y * cy
+            bend = lean * t * t * h * 0.55
+            pts[k] = unreal.Vector(bx + qx + lx * bend, by + qy + ly * bend, p.z * (1.0 - 0.25 * lean * t * t))
+        gs.GeometryScript_MeshEdits.set_all_mesh_vertex_positions(blade, gs.GeometryScript_List.convert_array_to_vector_list(pts))
+        gs.GeometryScript_MeshEdits.append_mesh(dm, blade, unreal.Transform())
+    recompute(dm)
     if lib.does_asset_exist(path):
         lib.delete_asset(path)
-    mi = tools.create_asset(name, SHARED + "/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    mi.set_editor_property("parent", lib.load_asset(parent_path))
+    o = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
+    o.set_editor_property("enable_nanite", True)
+    o.set_editor_property("enable_collision", False)
+    mesh, _ = gs.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(dm, path, o)
+    lib.save_loaded_asset(mesh)
+    log("grass clump built")
+    return mesh
+
+
+def tinted(parent_path, name, tint, metallic=None, roughness=None, uv_scale=None):
+    """A structure material: an instance of M_DVSurface (parent_path names the old Building material it replaced and
+    only decides the default metal-or-concrete look). Existing instances are re-parented in place, so maps and the
+    C++ vehicle kit that reference them pick the new look up without being rebuilt."""
+    path = SHARED + "/Materials/" + name
+    master = make_surface_master()
+    if lib.does_asset_exist(path):
+        mi = lib.load_asset(path)       # parameters are re-applied every build: cheap, and tuning takes effect
+    else:
+        mi = tools.create_asset(name, SHARED + "/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mi.set_editor_property("parent", master)
+    if metallic is None:
+        metallic = 0.85 if "Brushed" in parent_path else 0.0
+    if roughness is None:
+        roughness = 0.45 if "Brushed" in parent_path else 0.85
     mel.set_material_instance_vector_parameter_value(mi, "TintColor", unreal.LinearColor(tint[0], tint[1], tint[2], 1.0))
     if metallic is not None:
         mel.set_material_instance_scalar_parameter_value(mi, "MetallicAmount", metallic)
@@ -598,11 +1116,11 @@ def recompute(dm):
 
 
 def make_terrain():
-    path = ENV + "/Meshes/SM_MoonTerrain"
+    path = ENV + "/Meshes/SM_TerrainV2"
     if lib.does_asset_exist(path) and not REBUILD:
         return lib.load_asset(path)
     dm = unreal.DynamicMesh()
-    size, steps = 60000.0, 300
+    size, steps = 60000.0, 600     # a vertex every metre: Nanite keeps it cheap, and the micro relief needs it
     gs.GeometryScript_Primitives.append_rectangle_xy(dm, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(), size, size, steps, steps)
     _, positions, _ = gs.GeometryScript_MeshQueries.get_all_vertex_positions(dm, False)
     pts = list(gs.GeometryScript_List.convert_vector_list_to_array(positions))
@@ -613,16 +1131,16 @@ def make_terrain():
     plane = unreal.Transform(scale=unreal.Vector(400.0, 400.0, 1.0))
     gs.GeometryScript_UVs.set_mesh_u_vs_from_planar_projection(dm, 0, plane, unreal.GeometryScriptMeshSelection())
     log("terrain verts %d" % len(pts))
-    return save_mesh(dm, "SM_MoonTerrain")
+    return save_mesh(dm, "SM_TerrainV2")
 
 
 def make_rock(index):
-    name = "SM_Rock_%02d" % index
+    name = "SM_RockV2_%02d" % index
     path = ENV + "/Meshes/" + name
     if lib.does_asset_exist(path) and not REBUILD:
         return lib.load_asset(path)
     dm = unreal.DynamicMesh()
-    gs.GeometryScript_Primitives.append_sphere_lat_long(dm, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(), 100.0, 40, 56)
+    gs.GeometryScript_Primitives.append_sphere_lat_long(dm, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(), 100.0, 72, 96)
     _, positions, _ = gs.GeometryScript_MeshQueries.get_all_vertex_positions(dm, False)
     pts = list(gs.GeometryScript_List.convert_vector_list_to_array(positions))
     seed = 100 + index * 13
@@ -630,7 +1148,7 @@ def make_rock(index):
     # A convex, faceted core (the intersection of random half-spaces) reads as fractured stone,
     # then two noise layers break up the flat faces.
     planes = []
-    for k in range(14):
+    for k in range(18):
         z = rng.uniform(-0.4, 1.0)
         a = rng.uniform(0, 2 * math.pi)
         r = math.sqrt(max(0.0, 1 - z * z))
@@ -645,7 +1163,10 @@ def make_rock(index):
             dp = nx * px + ny * py + nz * pz
             if dp > 1e-3:
                 r = min(r, d / dp)
-        n = (fbm(nx * 3.0 + seed, ny * 3.0 + nz * 2.0, 3, seed) - 0.5) * 0.12 + (ridged(nx * 9.0 + nz * 3.0, ny * 9.0 - nz * 2.0, 2, seed + 1) - 0.5) * 0.05
+        n = (fbm(nx * 3.0 + seed, ny * 3.0 + nz * 2.0, 3, seed) - 0.5) * 0.12 + (ridged(nx * 9.0 + nz * 3.0, ny * 9.0 - nz * 2.0, 3, seed + 1) - 0.5) * 0.07
+        # Bedding planes: faint terraces in height, so boulders read as layered stone, plus fine chips.
+        layer = nz * 7.0 + fbm(nx * 2.0, ny * 2.0, 2, seed + 3) * 1.5
+        n += (abs(layer - math.floor(layer) - 0.5) - 0.25) * 0.03 + (value_noise(nx * 30.0 + nz * 11.0, ny * 30.0 - nz * 7.0, seed + 5) - 0.5) * 0.015
         r = 100.0 * r * (1.0 + n)
         pts[i] = unreal.Vector(nx * r * stretch[0], ny * r * stretch[1], nz * r * stretch[2])
     gs.GeometryScript_MeshEdits.set_all_mesh_vertex_positions(dm, gs.GeometryScript_List.convert_array_to_vector_list(pts))
@@ -1457,6 +1978,9 @@ def build_scatter(rocks, rock_mat):
     if "trees" in B["extras"] or "vale" in B["extras"]:
         tree = lib.load_asset("/Game/ArchVis/SampleScene/Tree/HillTree_02")
         layers.append(("Undergrowth", tree, None, 700, 0.07, 0.16, 1.0, 1.5, 0.7, True))
+    if look()["grass"]:
+        # Grass (v0.40): blade clumps everywhere the ground is flat enough, thick in meadows, thin on the paths.
+        layers.append(("Grass", make_grass_mesh(), make_grass_material(), 26000, 0.9, 1.7, 1.0, 1.1, 0.7, True))
     for i, (name, mesh, mat, count, lo, hi, flat, bias, clump, shadow) in enumerate(layers):
         a = spawn(cls, "Scatter_" + name, (0, 0, 0), folder="Scatter")
         a.set_editor_property("mesh", mesh)
@@ -1469,7 +1993,9 @@ def build_scatter(rocks, rock_mat):
         a.set_editor_property("flatten", flat)
         a.set_editor_property("size_bias", bias)
         a.set_editor_property("clump", clump)
-        a.set_editor_property("sink", 0.05 if mat is None else 0.3)
+        a.set_editor_property("sink", 0.05 if (mat is None or name == "Grass") else 0.3)
+        if name == "Grass":
+            a.set_editor_property("min_normal_z", 0.8)
         a.set_editor_property("cast_shadow", shadow)
         a.set_editor_property("seed", B["seed"] * 10 + i)
 
@@ -2140,12 +2666,17 @@ def build():
 
     if lib.does_asset_exist(MAP_PATH):
         levels.load_level("/Game/Maps/BootCamp")      # release the old map's assets so they can be rebuilt
-    terrain_mat = make_terrain_material()
-    rock_mat = make_rock_material()
+    import_surfaces()
+    make_surface_master()
+    grey = lib.load_asset("/Game/Dev/M_GreyBox")   # every glow and the C++ kit's parts: Nanite meshes use it too
+    flag_usage(grey)
+    lib.save_loaded_asset(grey)
+    terrain_mat = make_terrain_material_v2()
+    rock_mat = make_rock_material_v2()
     mats = {
         "concrete": tinted("/Game/Building/Materials/MI_StdOpaque_Concrete", "MI_Concrete_Bunker", (0.42, 0.40, 0.37), roughness=0.85),
         "concrete_dark": tinted("/Game/Building/Materials/MI_StdOpaque_Concrete", "MI_Concrete_Dark", (0.16, 0.16, 0.16), roughness=0.9),
-        "gunmetal": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_Gunmetal", (0.07, 0.075, 0.08), metallic=1.0, roughness=0.42),
+        "gunmetal": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_Gunmetal", (0.12, 0.125, 0.13), metallic=0.45, roughness=0.55),   # painted, not polished
         "rust": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_Container_Rust", (0.30, 0.07, 0.035), metallic=0.6, roughness=0.6),
         "navy": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_Container_Navy", (0.03, 0.06, 0.13), metallic=0.6, roughness=0.55),
         "olive": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_Container_Olive", (0.08, 0.09, 0.04), metallic=0.5, roughness=0.6),
@@ -2420,6 +2951,8 @@ def build():
     setp(sl, "enable_light_shaft_bloom", True)
     setp(sl, "bloom_scale", 0.08)
     setp(sl, "volumetric_scattering_intensity", 2.0)
+    setp(sl, "light_source_angle", 0.9)          # soft-edged sun shadows, as a real sun casts (v0.40)
+    setp(sl, "shadow_cascade_bias_distribution", 1.0)
     sun.root_component.set_mobility(unreal.ComponentMobility.MOVABLE)
 
     if B["atmosphere"]:
@@ -2443,6 +2976,16 @@ def build():
     setp(fc, "volumetric_fog_albedo", unreal.Color(r=255, g=220, b=190, a=255))
     setp(fc, "volumetric_fog_extinction_scale", 0.6)
     setp(fc, "fog_cutoff_distance", 2000000.0)   # fog stops at 20 km, so the star sky beyond it stays clear
+    # v0.40 atmospheric depth: a second, low fog layer that pools in the hollows, and the sun glowing through the haze.
+    second = unreal.ExponentialHeightFogData()
+    second.set_editor_property("fog_density", B["fog"] * 0.9)
+    second.set_editor_property("fog_height_falloff", 1.1)
+    second.set_editor_property("fog_height_offset", -150.0)
+    setp(fc, "second_fog_data", second)
+    sc = B["sun_color"]
+    setp(fc, "directional_inscattering_luminance", unreal.LinearColor(sc[0] / 255.0 * 0.6, sc[1] / 255.0 * 0.6, sc[2] / 255.0 * 0.6, 1.0))
+    setp(fc, "directional_inscattering_exponent", 7.0)
+    setp(fc, "directional_inscattering_start_distance", 1500.0)
     if B["clouds"]:
         spawn(unreal.VolumetricCloud, "Clouds", (0, 0, 0), folder="Lighting")
 
@@ -2472,7 +3015,29 @@ def build():
     setpp("lumen_reflection_quality", 2.0)
     setpp("lumen_scene_lighting_quality", 2.0)
     setpp("lumen_ray_lighting_mode", unreal.LumenRayLightingModeOverride.HIT_LIGHTING_FOR_REFLECTIONS)
+    # v0.40 grade: cool the shadows and warm the highlights toward this world's light, keep detail in both with local
+    # exposure, and a little more ambient occlusion so things sit on the ground.
+    L = look()
+    setpp("color_gain_shadows", unreal.Vector4(L["shadows"][0], L["shadows"][1], L["shadows"][2], 1.0))
+    setpp("color_gain_highlights", unreal.Vector4(L["highlights"][0], L["highlights"][1], L["highlights"][2], 1.0))
+    setpp("color_contrast_shadows", unreal.Vector4(1.0, 1.0, 1.0, 1.06))
+    setpp("local_exposure_highlight_contrast_scale", 0.8)
+    setpp("local_exposure_shadow_contrast_scale", 0.85)
+    setpp("local_exposure_detail_strength", 1.15)
+    setpp("ambient_occlusion_radius", 220.0)
+    setpp("ambient_occlusion_intensity", 0.7)
+    setpp("lumen_scene_detail", 2.0)
     pp.settings = s
+
+    # The world coat every structure, vehicle and rock picks up (MPC_DVWorld, set by ADVWorldLook at runtime).
+    look_cls = unreal.load_class(None, "/Script/DeltaVDominion.DVWorldLook")
+    if look_cls:
+        wl = spawn(look_cls, "WorldLook", (0, 0, 600), folder="Lighting")
+        sa = B["sand_a"]
+        wl.set_editor_property("dust_color", unreal.LinearColor(min(1.0, sa[0] * 1.15), min(1.0, sa[1] * 1.15), min(1.0, sa[2] * 1.15), 1.0))
+        wl.set_editor_property("dust", L["dust"])
+        wl.set_editor_property("snow", L["snow"])
+        wl.set_editor_property("wet", L["wet"])
 
     build_extras(mats, rocks, rock_mat)
     build_horizon(rocks, rock_mat)
@@ -2508,7 +3073,7 @@ def selected_biomes():
     for a in sys.argv:
         if a.startswith("-biome="):
             name = a.split("=", 1)[1]
-            return list(BIOMES.keys()) if name == "all" else [name]
+            return list(BIOMES.keys()) if name == "all" else name.split(",")
     return ["mars"]
 
 

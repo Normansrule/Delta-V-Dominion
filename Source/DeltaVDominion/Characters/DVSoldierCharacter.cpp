@@ -7,9 +7,11 @@
 #include "Characters/DVSquadAIController.h"
 #include "Combat/DVAttributeSet.h"
 #include "Combat/DVWeaponBase.h"
+#include "Core/DVSettings.h"
 #include "Combat/DVWeaponData.h"
 #include "Core/DVPlayerController.h"
 #include "Core/DVFx.h"
+#include "Combat/DVLoadouts.h"
 #include "AIController.h"
 #include "EngineUtils.h"
 #include "Combat/DVGA_FireWeapon.h"
@@ -133,6 +135,8 @@ void ADVSoldierCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADVSoldierCharacter, CurrentWeapon);
+	DOREPLIFETIME(ADVSoldierCharacter, HolsteredWeapon);
+	DOREPLIFETIME(ADVSoldierCharacter, ActiveSlot);
 	DOREPLIFETIME(ADVSoldierCharacter, Grenades);
 	DOREPLIFETIME(ADVSoldierCharacter, RosterId);
 	DOREPLIFETIME(ADVSoldierCharacter, SoldierName);
@@ -378,6 +382,56 @@ void ADVSoldierCharacter::EquipWeaponData(UDVWeaponData* Data)
 	{
 		CurrentWeapon->InitializeWeapon(Data);
 	}
+	if (IsPlayerControlled())
+	{
+		ActiveSlot = 0;
+		PickSecondary();	// a new primary from the armoury: the secondary that complements it
+	}
+}
+
+void ADVSoldierCharacter::PickSecondary()
+{
+	const UDVWeaponData* Primary = CurrentWeapon ? CurrentWeapon->GetData() : nullptr;
+	UDVWeaponData* Breacher = DVLoadouts::Get(2);
+	HolsteredWeapon = (Primary && Breacher && Primary->GetFName() == Breacher->GetFName()) ? DVLoadouts::Get(1) : Breacher;
+	HolsteredMag = HolsteredReserve = -1;
+}
+
+void ADVSoldierCharacter::SelectWeaponSlot(int32 Slot)
+{
+	if (Slot == ActiveSlot || !HolsteredWeapon || bIsDead || bDowned || GetWorld()->GetTimeSeconds() - LastSwapTime < 0.35)
+	{
+		return;
+	}
+	LastSwapTime = GetWorld()->GetTimeSeconds();	// the HUD flashes the name, and firing waits out the swap
+	DVSound::At(GetWorld(), TEXT("SW_ReloadIn"), GetActorLocation(), 0.5f);
+	ServerSwapWeapon();
+}
+
+void ADVSoldierCharacter::ServerSwapWeapon_Implementation()
+{
+	if (!CurrentWeapon || !HolsteredWeapon || bIsDead || bDowned)
+	{
+		return;
+	}
+	AbilitySystemComponent->CancelAllAbilities();	// a reload in progress doesn't finish into the other weapon
+	UDVWeaponData* Out = const_cast<UDVWeaponData*>(CurrentWeapon->GetData());
+	const int32 OutMag = CurrentWeapon->GetAmmoInMag(), OutReserve = CurrentWeapon->GetReserveAmmo();
+	CurrentWeapon->InitializeWeapon(HolsteredWeapon);
+	if (HolsteredMag >= 0)
+	{
+		CurrentWeapon->SetAmmo(HolsteredMag, HolsteredReserve);
+	}
+	HolsteredWeapon = Out;
+	HolsteredMag = OutMag;
+	HolsteredReserve = OutReserve;
+	ActiveSlot = 1 - ActiveSlot;
+	LastSwapTime = GetWorld()->GetTimeSeconds();
+}
+
+void ADVSoldierCharacter::OnRep_ActiveSlot()
+{
+	LastSwapTime = GetWorld()->GetTimeSeconds();
 }
 
 void ADVSoldierCharacter::PossessedBy(AController* NewController)
@@ -390,6 +444,10 @@ void ADVSoldierCharacter::PossessedBy(AController* NewController)
 	if (ADVSquadAIController* AI = Cast<ADVSquadAIController>(NewController))
 	{
 		AI->SetGenericTeamId(FGenericTeamId(TeamId));
+	}
+	if (NewController && NewController->IsPlayerController() && !HolsteredWeapon)
+	{
+		PickSecondary();
 	}
 	if (CurrentWeapon)
 	{
@@ -532,6 +590,10 @@ bool ADVSoldierCharacter::TryFire()
 	{
 		return false;
 	}
+	if (GetWorld()->GetTimeSeconds() - LastSwapTime < 0.4)
+	{
+		return false;	// still bringing the other weapon up
+	}
 	if (CurrentWeapon->NeedsReload())
 	{
 		TryReload();
@@ -673,7 +735,8 @@ void ADVSoldierCharacter::Tick(float DeltaSeconds)
 		}
 
 		// ADS field of view.
-		const float TargetFOV = (bIsAiming && Data) ? Data->AdsFOV : DefaultFOV;
+		const float BaseFOV = DVSettings::Get().FOV;	// the settings screen's field of view; aiming zooms in by the weapon's ratio
+		const float TargetFOV = (bIsAiming && Data) ? Data->AdsFOV * BaseFOV / DefaultFOV : BaseFOV;
 		FirstPersonCamera->SetFieldOfView(FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFOV, DeltaSeconds, 14.f));
 	}
 
@@ -1124,6 +1187,12 @@ void ADVSoldierCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	Input->BindAction(OrderFlankAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_OrderFlank);
 	Input->BindAction(MeleeAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Melee);
 	Input->BindAction(GrenadeAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Grenade);
+	if (PrimaryAction)
+	{
+		Input->BindAction(PrimaryAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Primary);
+		Input->BindAction(SecondaryAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Secondary);
+		Input->BindAction(SwapAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Swap);
+	}
 }
 
 void ADVSoldierCharacter::Input_Move(const FInputActionValue& Value)
@@ -1139,7 +1208,11 @@ void ADVSoldierCharacter::Input_Look(const FInputActionValue& Value)
 	{
 		return;
 	}
-	const FVector2D Axis = Value.Get<FVector2D>() * LookSensitivity * (bIsAiming ? 0.6f : 1.f);
+	FVector2D Axis = Value.Get<FVector2D>() * LookSensitivity * DVSettings::Get().Sensitivity * (bIsAiming ? 0.6f : 1.f);
+	if (DVSettings::Get().bInvertY)
+	{
+		Axis.Y = -Axis.Y;
+	}
 	FRotator Rot = Controller->GetControlRotation();
 	Rot.Yaw += Axis.X;
 	Rot.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rot.Pitch + Axis.Y), -89.f, 89.f);
@@ -1266,6 +1339,9 @@ void ADVSoldierCharacter::CreateFallbackInput()
 	OrderFlankAction = MakeAction(TEXT("IA_OrderFlank"), EInputActionValueType::Boolean);
 	MeleeAction = MakeAction(TEXT("IA_Melee"), EInputActionValueType::Boolean);
 	GrenadeAction = MakeAction(TEXT("IA_Grenade"), EInputActionValueType::Boolean);
+	PrimaryAction = MakeAction(TEXT("IA_Primary"), EInputActionValueType::Boolean);
+	SecondaryAction = MakeAction(TEXT("IA_Secondary"), EInputActionValueType::Boolean);
+	SwapAction = MakeAction(TEXT("IA_Swap"), EInputActionValueType::Boolean);
 
 	DefaultMappingContext = Ctx;
 	ApplyControlBindings();
@@ -1308,6 +1384,13 @@ void ADVSoldierCharacter::ApplyControlBindings()
 	if (GrenadeAction)
 	{
 		Ctx->MapKey(GrenadeAction, DVControls::Key(EDVInput::Grenade));
+	}
+	if (PrimaryAction)
+	{
+		Ctx->MapKey(PrimaryAction, DVControls::Key(EDVInput::WeaponPrimary));
+		Ctx->MapKey(SecondaryAction, DVControls::Key(EDVInput::WeaponSecondary));
+		Ctx->MapKey(SwapAction, EKeys::MouseScrollUp);
+		Ctx->MapKey(SwapAction, EKeys::MouseScrollDown);
 	}
 	Ctx->MapKey(OrderMoveAction, DVControls::Key(EDVInput::OrderMove));
 	Ctx->MapKey(OrderHoldAction, DVControls::Key(EDVInput::OrderHold));
