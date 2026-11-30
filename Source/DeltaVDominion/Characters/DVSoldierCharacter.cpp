@@ -101,6 +101,18 @@ ADVSoldierCharacter::ADVSoldierCharacter(const FObjectInitializer& ObjectInitial
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GearMat(TEXT("/Game/Characters/Gear/M_DVGear_v2.M_DVGear_v2"));
 	GearMaterial = GearMat.Object;
 	{
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> M0(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Rifleman.SKM_DV_Marine_Rifleman"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> M1(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Medic.SKM_DV_Marine_Medic"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> M2(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Radio.SKM_DV_Marine_Radio"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> M3(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Gunner.SKM_DV_Marine_Gunner"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> F0(TEXT("/Game/Characters/Cast/SKM_DV_Frame_Trooper.SKM_DV_Frame_Trooper"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> F1(TEXT("/Game/Characters/Cast/SKM_DV_Frame_Hunter.SKM_DV_Frame_Hunter"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> F2(TEXT("/Game/Characters/Cast/SKM_DV_Frame_Breacher.SKM_DV_Frame_Breacher"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> F3(TEXT("/Game/Characters/Cast/SKM_DV_Frame_Sentinel.SKM_DV_Frame_Sentinel"));
+		if (M0.Object && M1.Object && M2.Object && M3.Object) { CastMarines = { M0.Object, M1.Object, M2.Object, M3.Object }; }
+		if (F0.Object && F1.Object && F2.Object && F3.Object) { CastFrames = { F0.Object, F1.Object, F2.Object, F3.Object }; }
+	}
+	{
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> G0(TEXT("/Game/Characters/Gear/SM_Gear_Box.SM_Gear_Box"));
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> G1(TEXT("/Game/Characters/Gear/SM_Gear_Pouch.SM_Gear_Pouch"));
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> G2(TEXT("/Game/Characters/Gear/SM_Gear_Plate.SM_Gear_Plate"));
@@ -192,8 +204,62 @@ void ADVSoldierCharacter::BeginPlay()
 	}
 }
 
+int32 ADVSoldierCharacter::CastVariant() const
+{
+	return int32(GetTypeHash(SoldierName.IsEmpty() ? GetName() : SoldierName) % 4u);
+}
+
+USkeletalMesh* ADVSoldierCharacter::CastMesh() const
+{
+	if (TeamId == 1)
+	{
+		return CastMarines.Num() == 4 ? CastMarines[CastVariant()].Get() : nullptr;
+	}
+	if (bHelperBot || bClockwork)
+	{
+		return nullptr;
+	}
+	return CastFrames.Num() == 4 ? CastFrames[CastVariant()].Get() : nullptr;
+}
+
 void ADVSoldierCharacter::ApplyTeamAppearance()
 {
+	// v0.44: marines and war-frames wear their finished character; the paint goes on the uniform and kit slots, and
+	// no kit is bolted on. Constables and helper-bots keep the kit-bashed look.
+	if (USkeletalMesh* CastBody = CastMesh())
+	{
+		if (GetMesh()->GetSkeletalMeshAsset() != CastBody)
+		{
+			GetMesh()->SetSkeletalMeshAsset(CastBody);
+		}
+		for (UStaticMeshComponent* P : ArmourParts)
+		{
+			if (P)
+			{
+				P->DestroyComponent();
+			}
+		}
+		ArmourParts.Reset();
+		ArmourKey.Reset();
+		if (TeamId == 1)
+		{
+			const FLinearColor Paint = Look.bSet ? UDVProfileSubsystem::PaintColor(Look.Paint) : FriendlyPaint;
+			for (int32 Slot = 0; Slot < 2; ++Slot)
+			{
+				if (UMaterialInstanceDynamic* Mat = GetMesh()->CreateAndSetMaterialInstanceDynamic(Slot))
+				{
+					Mat->SetVectorParameterValue(TEXT("Color"), Paint * (Slot == 0 ? 0.9f : 0.85f));
+				}
+			}
+		}
+		SetCastOptics(!bIsDead);
+		UpdateFirstPersonBody();
+		if (TeamId != 1 && HasAuthority() && SoldierName.IsEmpty())
+		{
+			SoldierName = FString::Printf(TEXT("Warden-%03d"), FMath::RandRange(100, 999));
+		}
+		return;
+	}
 	if (TeamId != 1 && HostileBodyMesh && GetMesh()->GetSkeletalMeshAsset() != HostileBodyMesh)
 	{
 		GetMesh()->SetSkeletalMeshAsset(HostileBodyMesh);
@@ -289,6 +355,31 @@ void ADVSoldierCharacter::BuildArmour(const FLinearColor& Paint)
 	}
 	TArray<UStaticMeshComponent*> Parts(ArmourParts);
 	DVArmour::SetOptics(Parts, !bIsDead);
+}
+
+void ADVSoldierCharacter::SetCastOptics(bool bOn)
+{
+	// The glow slots (the marines' visor readout and lights, the frames' optics and core) go dark when the wearer falls.
+	for (int32 Slot = 0; Slot < GetMesh()->GetNumMaterials(); ++Slot)
+	{
+		const FName SlotName = GetMesh()->GetMaterialSlotNames().IsValidIndex(Slot) ? GetMesh()->GetMaterialSlotNames()[Slot] : NAME_None;
+		if (!SlotName.ToString().Contains(TEXT("Glow")))
+		{
+			continue;
+		}
+		UMaterialInstanceDynamic* Mat = Cast<UMaterialInstanceDynamic>(GetMesh()->GetMaterial(Slot));
+		if (!Mat)
+		{
+			Mat = GetMesh()->CreateAndSetMaterialInstanceDynamic(Slot);
+		}
+		if (Mat)
+		{
+			FLinearColor Color = FLinearColor::Black;
+			Mat->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Color);
+			const float Strength = SlotName.ToString().Contains(TEXT("Cyan")) ? 6.f : SlotName.ToString().Contains(TEXT("Amber")) ? 18.f : 30.f;
+			Mat->SetVectorParameterValue(TEXT("Emissive"), bOn ? Color * Strength : FLinearColor::Black);
+		}
+	}
 }
 
 void ADVSoldierCharacter::UpdateFirstPersonBody()

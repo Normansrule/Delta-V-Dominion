@@ -226,6 +226,15 @@ protected:
 	// The gear library (v0.41, Scripts/build_gear.py): bevelled and curved kit shapes and the fabric/metal material.
 	UPROPERTY() TObjectPtr<UMaterialInterface> GearMaterial;
 	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> GearMeshes;	// Box, Pouch, Plate, Helmet, Cyl, Wedge, Visor, Ball
+	// The cast (v0.44, Scripts/build_characters.py): finished, welded, skinned characters on the UE5 skeleton.
+	// Marines: rifleman, medic, radio, gunner. War-frames: trooper, hunter, breacher, sentinel.
+	UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> CastMarines;
+	UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> CastFrames;
+	/** This soldier's role or model (0-3), from their name, so they keep it between missions. */
+	int32 CastVariant() const;
+	void SetCastOptics(bool bOn);
+	/** The baked character this soldier wears, or null (constables, helper-bots, or a build without the cast). */
+	USkeletalMesh* CastMesh() const;
 	FString ArmourKey;	// style + paint + body the current kit was built for
 	void BuildArmour(const FLinearColor& Paint);
 	UPROPERTY() TObjectPtr<UDVAttributeSet> AttributeSet;

@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows%2064--bit-2ea44f?style=for-the-badge"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.43-blue?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.44-blue?style=for-the-badge">
   <img alt="Engine" src="https://img.shields.io/badge/Unreal%20Engine-5.8-black?style=for-the-badge">
 </p>
 
@@ -34,6 +34,21 @@ is designed in but not yet tested over two machines.
   <img src="docs/media/worlds_grid.jpg" width="720" alt="Four of the twenty worlds: a jungle, a glacier, a crystal field and an ocean of islands">
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
+
+### What's new in 0.44: a real cast, modelled and skinned
+
+<p align="center"><img src="docs/media/v044/cast.jpg" width="720" alt="An Accord rifleman, a radio operator and medic from behind, and two CINDER war-frames, each one welded skinned character"></p>
+
+- **Every marine and war-frame is now one finished character.** The cast is no longer a body with parts clipped onto
+  its bones. `Scripts/build_characters.py` models each role and model around the UE5 mannequin in its rest pose and
+  welds it into a single mesh. It transfers the skin weights from the mannequin and saves the result as a skeletal
+  mesh on the UE5 skeleton, with the mannequin's physics for the ragdoll. Plates, pouches and helmets now bend with
+  the body instead of floating beside it, and every animation still works.
+- **Eight characters:** the rifleman, medic, radio operator and gunner, and the trooper, hunter, breacher and
+  sentinel war-frames. Each has its own material slots (uniform, kit camo, polymer, lens, lights, leather, paint,
+  chrome, hazard). Your locker paint still recolours your uniform and kit, and optics and lights still go dark when
+  a soldier falls.
+- The constables and helper-bots keep their old kit for now.
 
 ### What's new in 0.43: vehicles, buildings and people that belong
 
