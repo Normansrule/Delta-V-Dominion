@@ -9,6 +9,8 @@
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Characters/DVArmourKit.h"
+#include "Components/StaticMeshComponent.h"
 #include "NavigationSystem.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -91,6 +93,20 @@ void ADVTownsfolk::BeginPlay()
 			Mat->SetScalarParameterValue(TEXT("MetalPaintMetallic"), 0.f);
 			Mat->SetScalarParameterValue(TEXT("MetalPaintRoughness"), 0.85f);
 			Mat->SetScalarParameterValue(TEXT("EmissivePower"), 1.5f);
+		}
+	}
+	// v0.43: real clothes. The body wears its shirt colour as ripstop and the gear library adds a vest, headgear, a
+	// satchel and boots, varied per person.
+	FDVArmourMeshes Gear;
+	if (GetNetMode() != NM_DedicatedServer && DVArmour::LoadGear(Gear))
+	{
+		DVArmour::SkinBody(GetMesh(), EDVArmourStyle::Civilian, Cloth, Gear.Base);
+		TArray<UStaticMeshComponent*> Parts;
+		DVArmour::Build(this, GetMesh(), EDVArmourStyle::Civilian, Cloth, Gear, Parts, false, int32(Seed % 4u));
+		Clothes.Reset();
+		for (UStaticMeshComponent* P : Parts)
+		{
+			Clothes.Add(P);
 		}
 	}
 	GetCharacterMovement()->MaxWalkSpeed = Trade == 4 ? 220.f : Rng.FRandRange(110.f, 160.f);

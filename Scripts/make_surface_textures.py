@@ -267,7 +267,7 @@ def concrete(n=1024):
     h = norm01(base * 0.3 - pores * 0.5 - cracks * 0.4 - boards * 0.3 + fbm(x, y, 200, 2, 133) * 0.1)
     albedo = 0.5 + (base - 0.5) * 0.25 + (stains - 0.5) * 0.4 - pores * 0.08 - cracks * 0.15
     rough = 0.9 - (stains - 0.5) * 0.1
-    save("Concrete", np.clip(albedo, 0, 1), cavity_ao(h, 4), rough, h, 14.0)
+    save("Concrete", np.clip(albedo, 0, 1), cavity_ao(h, 4) * 0.6 + 0.4, rough, h, 6.0)   # cast concrete is fairly flat up close
 
 
 def snow(n=1024):

@@ -223,14 +223,17 @@ UDVSeatComponent* UDVSeatComponent::FindNear(const ADVSoldierCharacter* Soldier)
 
 UStaticMesh* DVKit::Box()
 {
+	// v0.43: a properly bevelled box (Scripts/build_gear.py), so every hull edge catches the light like pressed plate.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Kit(TEXT("/Game/Characters/Gear/SM_Kit_Box.SM_Kit_Box"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/LevelPrototyping/Meshes/SM_ChamferCube.SM_ChamferCube"));
-	return Mesh.Object;
+	return Kit.Object ? Kit.Object : Mesh.Object;
 }
 
 UStaticMesh* DVKit::Cylinder()
 {
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Kit(TEXT("/Game/Characters/Gear/SM_Kit_Cyl.SM_Kit_Cyl"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	return Mesh.Object;
+	return Kit.Object ? Kit.Object : Mesh.Object;
 }
 
 UStaticMesh* DVKit::Sphere()

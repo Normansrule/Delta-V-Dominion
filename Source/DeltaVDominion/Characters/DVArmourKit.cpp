@@ -441,6 +441,36 @@ void DVArmour::Build(AActor* Owner, USkeletalMeshComponent* Body, EDVArmourStyle
 		Piece(C, Pick(Meshes.Cyl, Meshes.Cylinder), TEXT("spine_04"), Belly + C.Up * 6.f - C.Fwd * 22.f, FQuat::Identity, FVector(22.f, 22.f, 36.f), Steel(FLinearColor(0.38f, 0.25f, 0.09f), 0.4f));
 		break;
 	}
+	case EDVArmourStyle::Civilian:
+	{
+		// Work clothes for the frontier: the shirt colour is Paint, the vest and headgear vary by Variant.
+		const int32 V = Variant & 3;
+		const FLinearColor Vests[4] = { FLinearColor(0.16f, 0.1f, 0.05f), FLinearColor(0.07f, 0.09f, 0.11f), FLinearColor(0.2f, 0.17f, 0.1f), FLinearColor(0.1f, 0.12f, 0.06f) };
+		const FSkin Vest = Cloth(Vests[V]);
+		const FSkin Leather = Cloth(FLinearColor(0.09f, 0.055f, 0.03f));
+		const FSkin Hat = Cloth(Paint * 0.6f + FLinearColor(0.05f, 0.045f, 0.035f));
+		switch (V)
+		{
+		case 0: Piece(C, Pick(Meshes.Helmet, Meshes.Sphere), TEXT("head"), HeadTop + C.Up * 2.f, Face, FVector(22.f, 20.f, 11.f), Hat, true);	// a soft cap
+			Piece(C, Pick(Meshes.GearBox, Meshes.Box), TEXT("head"), HeadTop + C.Fwd * 11.f - C.Up * 1.f, Face, FVector(8.f, 15.f, 1.2f), Hat, true); break;	// its brim
+		case 1: Piece(C, Pick(Meshes.Ball, Meshes.Sphere), TEXT("head"), HeadTop - C.Up * 1.f - C.Fwd * 2.f, Face, FVector(23.f, 21.f, 26.f), Hat, true); break;	// a hood
+		case 2: Piece(C, Pick(Meshes.Cyl, Meshes.Cylinder), TEXT("head"), HeadTop + C.Up * 2.f, FQuat::Identity, FVector(21.f, 21.f, 9.f), Hat, true);	// a headwrap
+			Piece(C, Pick(Meshes.Visor, Meshes.Box), TEXT("head"), HeadTop + C.Fwd * 9.f - C.Up * 1.f, Face, FVector(3.f, 15.f, 4.f), Glass(FLinearColor(0.05f, 0.07f, 0.08f), 0.f), true); break;	// dust goggles
+		default: Piece(C, Pick(Meshes.Visor, Meshes.Box), TEXT("head"), HeadTop + C.Fwd * 9.f + C.Up * 3.f, Face, FVector(3.f, 15.f, 4.f), Glass(FLinearColor(0.05f, 0.07f, 0.08f), 0.f), true); break;	// goggles pushed up
+		}
+		Piece(C, Pick(Meshes.Plate, Meshes.Box), TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.4f) + C.Fwd * 10.f, Face, FVector(6.f, 31.f, 30.f), Vest);
+		Piece(C, Pick(Meshes.Plate, Meshes.Box), TEXT("spine_05"), FMath::Lerp(Chest, Belly, 0.4f) - C.Fwd * 10.f, Facing(C, 180.f), FVector(6.f, 31.f, 30.f), Vest);
+		const FVector Pelvis = Bone(C, TEXT("pelvis"));
+		Piece(C, Pick(Meshes.Pouch, Meshes.Box), TEXT("pelvis"), Pelvis + C.Right * 18.f + C.Up * 2.f, Face, FVector(8.f, 6.f, 15.f), Leather);	// satchel
+		Rod(C, TEXT("spine_05"), Pelvis + C.Right * 17.f + C.Up * 10.f, Chest - C.Right * 10.f + C.Up * 8.f + C.Fwd * 9.f, 2.5f, Leather);	// its strap
+		Piece(C, Pick(Meshes.GearBox, Meshes.Box), TEXT("pelvis"), Pelvis + C.Up * 7.f, Face, FVector(26.f, 32.f, 4.f), Leather);	// belt
+		for (const TCHAR* S : { TEXT("_l"), TEXT("_r") })
+		{
+			const FString F = Side(TEXT("foot"), S);
+			Piece(C, Pick(Meshes.GearBox, Meshes.Box), *F, Bone(C, *F) + C.Fwd * 5.f - C.Up * 3.f, Face, FVector(27.f, 11.f, 12.f), Leather);
+		}
+		break;
+	}
 	case EDVArmourStyle::Helper:
 	{
 		const FSkin Sage = Painted(FLinearColor(0.3f, 0.55f, 0.42f), 0.15f, 0.f);
@@ -453,6 +483,19 @@ void DVArmour::Build(AActor* Owner, USkeletalMeshComponent* Body, EDVArmourStyle
 		break;
 	}
 	}
+}
+
+bool DVArmour::LoadGear(FDVArmourMeshes& Out)
+{
+	auto L = [](const TCHAR* Name) { return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Characters/Gear/%s.%s"), Name, Name)); };
+	Out.Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Gear/M_DVGear_v2.M_DVGear_v2"));
+	Out.Box = Out.GearBox = L(TEXT("SM_Gear_Box"));
+	Out.Sphere = Out.Ball = L(TEXT("SM_Gear_Ball"));
+	Out.Cylinder = Out.Cyl = L(TEXT("SM_Gear_Cyl"));
+	Out.Pouch = L(TEXT("SM_Gear_Pouch")); Out.Plate = L(TEXT("SM_Gear_Plate")); Out.Helmet = L(TEXT("SM_Gear_Helmet"));
+	Out.Wedge = L(TEXT("SM_Gear_Wedge")); Out.Visor = L(TEXT("SM_Gear_Visor"));
+	Out.Torso = L(TEXT("SM_Gear_Torso")); Out.Limb = L(TEXT("SM_Gear_Limb")); Out.Dome = L(TEXT("SM_Gear_Dome")); Out.Helm = L(TEXT("SM_Gear_Helm"));
+	return Out.Base && Out.Box;
 }
 
 bool DVArmour::SkinBody(USkeletalMeshComponent* Body, EDVArmourStyle Style, const FLinearColor& Paint, UMaterialInterface* Base)
@@ -469,6 +512,7 @@ bool DVArmour::SkinBody(USkeletalMeshComponent* Body, EDVArmourStyle Style, cons
 	case EDVArmourStyle::WarFrame: Skin = Steel(FLinearColor(0.045f, 0.047f, 0.05f), 0.42f); Skin.Wear = 0.5f; break;	// the endoskeleton
 	case EDVArmourStyle::Clockwork: Skin = Steel(FLinearColor(0.32f, 0.21f, 0.08f), 0.38f); break;
 	case EDVArmourStyle::Helper: Skin = Painted(FLinearColor(0.78f, 0.74f, 0.64f), 0.1f, 0.f); break;
+	case EDVArmourStyle::Civilian: Skin = Cloth(Paint); break;
 	}
 	for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
 	{

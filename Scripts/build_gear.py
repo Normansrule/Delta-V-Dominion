@@ -32,7 +32,7 @@ def spow(v, e):
     return math.copysign(abs(v) ** e, v)
 
 
-def superquadric(name, e1, e2, post=None, steps=(40, 56)):
+def superquadric(name, e1, e2, post=None, steps=(40, 56), collision=False):
     """A superellipsoid of radius 50 (e near 0: a box with rounded edges; 1: a sphere), then reshaped by post(x, y, z)."""
     path = GEAR + "/" + name
     if lib.does_asset_exist(path) and not REBUILD:
@@ -59,8 +59,12 @@ def superquadric(name, e1, e2, post=None, steps=(40, 56)):
         lib.delete_asset(path)
     o = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
     o.set_editor_property("enable_nanite", False)
-    o.set_editor_property("enable_collision", False)
+    o.set_editor_property("enable_collision", collision)
     mesh, _ = gs.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(dm, path, o)
+    if collision:
+        body = mesh.get_editor_property("body_setup")
+        if body:
+            body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     lib.save_loaded_asset(mesh)
     log("mesh " + name)
     return mesh
@@ -242,6 +246,10 @@ try:
     superquadric("SM_Gear_Limb", 0.45, 0.6, limb)
     superquadric("SM_Gear_Dome", 0.6, 0.7, dome)
     superquadric("SM_Gear_Helm", 0.55, 0.5, helm, steps=(48, 64))
+    # The vehicle and ship kit (v0.43): the same bevelled box and rounded cylinder, with collision, so hulls, decks and
+    # the walker's back stay solid where the C++ kit makes them so.
+    superquadric("SM_Kit_Box", 0.1, 0.1, collision=True, steps=(32, 40))
+    superquadric("SM_Kit_Cyl", 0.1, 1.0, collision=True, steps=(32, 40))
     log("OK")
 finally:
     if "-quit" in sys.argv:

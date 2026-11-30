@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows%2064--bit-2ea44f?style=for-the-badge"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.42-blue?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.43-blue?style=for-the-badge">
   <img alt="Engine" src="https://img.shields.io/badge/Unreal%20Engine-5.8-black?style=for-the-badge">
 </p>
 
@@ -34,6 +34,20 @@ is designed in but not yet tested over two machines.
   <img src="docs/media/worlds_grid.jpg" width="720" alt="Four of the twenty worlds: a jungle, a glacier, a crystal field and an ocean of islands">
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
+
+### What's new in 0.43: vehicles, buildings and people that belong
+
+<p align="center"><img src="docs/media/v043/vehicles_towns.jpg" width="720" alt="The LTV by sandbag walls at the landing zone, Rook's Rest main street, its cantina with dressed townsfolk, and Brasshaven's street"></p>
+
+- **Bevelled hulls everywhere.** Every vehicle and ship built from the kit (the LTV, the tank, the APC, the hoverbike,
+  the Raven, the Marlin, the walker, the frigate and the Kestrel) now uses properly bevelled plates and rounded tubes,
+  so edges catch the light like pressed steel instead of ending in hard grey corners. Decks and hulls stay solid.
+- **Buildings with services.** Every building-sized block on every map gets rooftop plant with a fan and a duct,
+  downpipes and a conduit run down a wall, a caged wall light, and sometimes an antenna. It's seeded by the
+  building's name, so it's the same every time.
+- **Townsfolk in clothes.** The people of Rook's Rest, Brasshaven and the other towns now wear ripstop work shirts,
+  vests front and back, a soft cap, a hood or a headwrap with dust goggles, a satchel on a strap, a belt and boots.
+- **Calmer concrete close up:** flatter cast surfaces with sparse air holes.
 
 ### What's new in 0.42: sculpted robots and a camera that feels the hits
 

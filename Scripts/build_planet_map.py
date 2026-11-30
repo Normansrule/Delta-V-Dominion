@@ -1208,7 +1208,54 @@ def block(label, centre, size, material, yaw=0.0, folder="Compound"):
     origin, extent = a.get_actor_bounds(False)
     loc = a.get_actor_location()
     a.set_actor_location(unreal.Vector(centre[0] + loc.x - origin.x, centre[1] + loc.y - origin.y, centre[2] + loc.z - origin.z), False, False)
+    if size[0] >= 350 and size[1] >= 350 and size[2] >= 250 and folder not in ("Horizon", "Landmark", "Sky", "Greebles") and "Glow" not in material.get_name()             and size[2] < 6000:
+        greebles(label, centre, size, yaw)
     return a
+
+
+_GREEBLE = {}
+
+
+def greebles(label, centre, size, yaw):
+    """Service clutter on a building-sized block (v0.43): rooftop plant with a fan, downpipes and conduit, a wall
+    light over a door-height panel, sometimes an antenna. Seeded by the block's name, so rebuilds match."""
+    if not _GREEBLE:
+        _GREEBLE["box"] = lib.load_asset("/Game/Characters/Gear/SM_Kit_Box") or CHAMFER
+        _GREEBLE["cyl"] = lib.load_asset("/Game/Characters/Gear/SM_Kit_Cyl") or lib.load_asset("/Engine/BasicShapes/Cylinder")
+        _GREEBLE["metal"] = lib.load_asset(SHARED + "/Materials/MI_Gunmetal")
+        _GREEBLE["lamp"] = lib.load_asset(SHARED + "/Materials/MI_Lamp")
+    rng = random.Random(label)
+    sx, sy, sz = size
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+
+    def at(lx, ly, lz):
+        return (centre[0] + c * lx - s_ * ly, centre[1] + s_ * lx + c * ly, centre[2] + lz)
+
+    def put_box(name, lx, ly, lz, bx, by, bz, mat):
+        place(_GREEBLE["box"], label + "_G" + name, at(lx, ly, lz), rot(yaw=yaw), (bx / 100.0, by / 100.0, bz / 100.0), mat, "Greebles")
+
+    def put_cyl(name, lx, ly, lz, d, h, mat, pitch=0.0):
+        place(_GREEBLE["cyl"], label + "_G" + name, at(lx, ly, lz), rot(pitch=pitch, yaw=yaw), (d / 100.0, d / 100.0, h / 100.0), mat, "Greebles")
+
+    top = sz / 2.0
+    metal, lamp = _GREEBLE["metal"], _GREEBLE["lamp"]
+    # Rooftop plant: one or two units with a fan and a duct.
+    for k in range(rng.randint(1, 2)):
+        ux, uy = rng.uniform(-sx * 0.3, sx * 0.3), rng.uniform(-sy * 0.3, sy * 0.3)
+        put_box("Unit%d" % k, ux, uy, top + 35, 130, 95, 70, metal)
+        put_cyl("Fan%d" % k, ux, uy, top + 74, 70, 8, metal)
+        put_box("Duct%d" % k, ux + 90, uy, top + 18, 60, 40, 36, metal)
+    # Downpipes on one long wall, and a conduit run along it.
+    wall = sy / 2.0 + 8
+    for k in range(rng.randint(1, 2)):
+        px = rng.uniform(-sx * 0.42, sx * 0.42)
+        put_cyl("Pipe%d" % k, px, wall, 0, 16, sz * 0.98, metal)
+    put_box("Conduit", 0, wall - 2, top - 45, sx * 0.85, 9, 9, metal)
+    # A caged wall light high over the middle of the front.
+    put_box("LightHood", 0, -sy / 2.0 - 14, -top + 290, 34, 26, 12, metal)
+    put_box("Light", 0, -sy / 2.0 - 16, -top + 280, 22, 12, 6, lamp)
+    if rng.random() < 0.35:
+        put_cyl("Antenna", sx * 0.35, -sy * 0.3, top + 160, 5, 320, metal)
 
 
 def ground(x, y):

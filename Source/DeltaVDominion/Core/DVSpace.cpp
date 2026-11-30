@@ -97,7 +97,7 @@ ADVSpaceFighter::ADVSpaceFighter()
 	HitRadius = 500.f;
 	Label = TEXT("INTERCEPTOR");
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Box(TEXT("/Game/LevelPrototyping/Meshes/SM_ChamferCube.SM_ChamferCube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Box(TEXT("/Game/Characters/Gear/SM_Kit_Box.SM_Kit_Box"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gunmetal(TEXT("/Game/Environment/Outpost/Materials/MI_Gunmetal.MI_Gunmetal"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Glow(TEXT("/Game/Dev/M_GreyBox.M_GreyBox"));
 	// A dart: long nose, swept wings, twin tail fins, a red cockpit slit and a hot engine.

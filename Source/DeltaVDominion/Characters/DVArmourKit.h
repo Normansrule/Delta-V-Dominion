@@ -14,6 +14,7 @@ enum class EDVArmourStyle : uint8
 	WarFrame,	// CINDER war-frames: armoured military robots, graphite plate over a hydraulic endoskeleton
 	Clockwork,	// Brasshaven constables: a brass helmet like a bell, twin amber lenses, a boiler on the back
 	Helper,		// Nana's helper-bots: a round dome head with two rosy eyes, a soft apron plate
+	Civilian,	// townsfolk (v0.43): work clothes, a cap, hood or wrap, a vest, a satchel, boots
 };
 
 /**
@@ -57,6 +58,9 @@ namespace DVArmour
 	/** Dresses the body itself in Base (camouflage fatigues for marines, a graphite endoskeleton for war-frames).
 	 *  Returns false if Base isn't the gear material. */
 	DELTAVDOMINION_API bool SkinBody(USkeletalMeshComponent* Body, EDVArmourStyle Style, const FLinearColor& Paint, UMaterialInterface* Base);
+
+	/** Loads the gear library at runtime (for actors without constructor references). Returns false if it's missing. */
+	DELTAVDOMINION_API bool LoadGear(FDVArmourMeshes& Out);
 
 	/** Darkens the optics of a kit whose wearer is down or calmed. */
 	DELTAVDOMINION_API void SetOptics(TArray<UStaticMeshComponent*>& Parts, bool bOn);

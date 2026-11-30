@@ -45,6 +45,8 @@ public:
 protected:
 	void Wander();
 	UPROPERTY() TObjectPtr<USkeletalMesh> AltBody;
+	/** Clothes and kit (v0.43): built on the body at BeginPlay from the gear library. */
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Clothes;
 	FVector Home = FVector::ZeroVector;
 	double NextWander = 0.0;
 	int32 Seed = 0;
