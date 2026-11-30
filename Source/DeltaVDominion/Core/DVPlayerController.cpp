@@ -743,7 +743,7 @@ void ADVPlayerController::DVViewTag(const FString& Tag, float Distance, float He
 	}
 }
 
-void ADVPlayerController::DVViewSoldier(int32 Team, float Distance, float Angle, int32 Which)
+void ADVPlayerController::DVViewSoldier(int32 Team, float Distance, float Angle, int32 Which, float Height)
 {
 	TArray<ADVSoldierCharacter*> Found;
 	for (TActorIterator<ADVSoldierCharacter> It(GetWorld()); It; ++It)
@@ -763,7 +763,7 @@ void ADVPlayerController::DVViewSoldier(int32 Team, float Distance, float Angle,
 	{
 		C->UnPossess();
 	}
-	const FVector Focus = Subject->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+	const FVector Focus = Subject->GetActorLocation() + FVector(0.f, 0.f, Height);
 	const FVector Forward = Subject->GetActorForwardVector().GetSafeNormal2D();
 	const FVector Eye = Focus + Forward.RotateAngleAxis(Angle, FVector::UpVector) * Distance + FVector(0.f, 0.f, 25.f);
 	FActorSpawnParameters Params;

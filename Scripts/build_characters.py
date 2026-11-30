@@ -200,7 +200,11 @@ MARINE_SLOTS = [
     ("Red", dict(Color=(0.55, 0.03, 0.02), Fabric=1, UVScale=0.05)),
     ("White", dict(Color=(0.75, 0.74, 0.7), Fabric=1, UVScale=0.05)),
     ("Steel", dict(Color=(0.09, 0.1, 0.06), Fabric=0, Metal=0, Wear=0.8, UVScale=0.05, Roughness=0.55)),
+    ("Skin", dict(Color=(0.42, 0.28, 0.21), Fabric=0, Metal=0, Wear=0, UVScale=0.05, Roughness=0.48)),
+    ("Eyes", dict(Color=(0.06, 0.04, 0.03), Fabric=0, Metal=0, Wear=0, UVScale=0.05, Roughness=0.08)),
 ]
+# Skin tones per marine (the MPFB heads are different people; the material follows them).
+SKIN = {"rifleman": (0.46, 0.3, 0.22), "medic": (0.42, 0.29, 0.2), "radio": (0.16, 0.09, 0.06), "gunner": (0.44, 0.29, 0.21)}
 FRAME_SLOTS = [
     ("Endo", dict(Color=(0.045, 0.047, 0.05), Fabric=0, Metal=1, Wear=0.5, UVScale=6.0, Roughness=0.42)),
     ("Armour", dict(Color=(0.032, 0.036, 0.04), Fabric=0, Metal=0, Wear=0.7, UVScale=0.05, Roughness=0.5)),
@@ -368,6 +372,40 @@ def material_instance(name, params):
     return mi
 
 
+BLENDER_OUT = "C:/Users/Public/dvtest/blender/cast"
+
+
+def load_blender(b, name):
+    """The kit modelled in Blender (Scripts/blender_cast.py): per material slot, triangles with their own normals and
+    UVs, appended onto the build. Returns the set of slots it brought, or None if there's no Blender output."""
+    import json, os, struct
+    jp, bp = os.path.join(BLENDER_OUT, name + ".json"), os.path.join(BLENDER_OUT, name + ".bin")
+    if not (os.path.exists(jp) and os.path.exists(bp)):
+        return None
+    header = json.load(open(jp))
+    data = open(bp, "rb").read()
+
+    def block(entry, fmt):
+        off, n = entry
+        return struct.unpack_from("<%d%s" % (n, fmt), data, off)
+    slots = set()
+    for slot, e in header["slots"].items():
+        p, nrm, uv, t = block(e["p"], "f"), block(e["n"], "f"), block(e["uv"], "f"), block(e["t"], "i")
+        buf = unreal.GeometryScriptSimpleMeshBuffers()
+        buf.set_editor_property("vertices", [unreal.Vector(p[i], p[i + 1], p[i + 2]) for i in range(0, len(p), 3)])
+        buf.set_editor_property("normals", [unreal.Vector(nrm[i], nrm[i + 1], nrm[i + 2]) for i in range(0, len(nrm), 3)])
+        buf.set_editor_property("uv0", [unreal.Vector2D(uv[i], uv[i + 1]) for i in range(0, len(uv), 2)])
+        buf.set_editor_property("triangles", [unreal.IntVector(t[i], t[i + 1], t[i + 2]) for i in range(0, len(t), 3)])
+        dm = unreal.DynamicMesh()
+        dm.append_buffers_to_mesh(buf)
+        gs.GeometryScript_Materials.enable_material_i_ds(dm)
+        set_slot(dm, int(slot))
+        gs.GeometryScript_MeshEdits.append_mesh(b.mesh, dm, unreal.Transform())
+        slots.add(int(slot))
+    log("%s: Blender kit, slots %s" % (name, sorted(slots)))
+    return slots
+
+
 def build_character(name, slots, dress, variant):
     manny = lib.load_asset(MANNY)
     source = unreal.DynamicMesh()
@@ -383,8 +421,21 @@ def build_character(name, slots, dress, variant):
     gs.GeometryScript_MeshEdits.append_mesh(body, source, unreal.Transform())
     gs.GeometryScript_Materials.enable_material_i_ds(body)
     set_slot(body, 0)
+    import json, os
+    face = False
+    jp = os.path.join(BLENDER_OUT, name + ".json")
+    if os.path.exists(jp):
+        face = "10" in json.load(open(jp))["slots"]
+    if face:
+        # A real head goes on: the mannequin's own is cut away just above the collar line.
+        neck = gs.GeometryScript_BoneWeights.get_bone_info(source, "neck_02")[2].get_editor_property("world_transform").translation
+        frame = unreal.Transform(location=unreal.Vector(0, 0, neck.z + 1.0))
+        co = unreal.GeometryScriptMeshPlaneCutOptions()
+        co.set_editor_property("fill_holes", False)
+        gs.GeometryScript_MeshBooleans.apply_mesh_plane_cut(body, frame, co)
     gs.GeometryScript_MeshEdits.append_mesh(b.mesh, body, unreal.Transform())
-    dress(b, variant)
+    if load_blender(b, name) is None:
+        dress(b, variant)
     # Skin the merged mesh from the mannequin: closest point on its surface, then a little smoothing so plates
     # don't tear at the joints.
     opts = unreal.GeometryScriptTransferBoneWeightsOptions()
@@ -392,6 +443,10 @@ def build_character(name, slots, dress, variant):
     gs.GeometryScript_BoneWeights.transfer_bone_weights_from_mesh(source, b.mesh, opts)
     mats = {}
     for i, (slot, params) in enumerate(slots):
+        if slot == "Skin":
+            # Each marine's own skin tone.
+            params = dict(params, Color=SKIN.get(variant, params["Color"]))
+            slot = "Skin_" + variant
         mats[unreal.Name("%02d_%s" % (i, slot))] = material_instance(slot, params)
     path = CAST + "/" + name
     if lib.does_asset_exist(path):
@@ -412,9 +467,14 @@ def build_character(name, slots, dress, variant):
 try:
     if not lib.does_directory_exist(CAST):
         lib.make_directory(CAST)
+    only = [a for a in sys.argv if a.startswith("SKM_")]
     for role in ("rifleman", "medic", "radio", "gunner"):
+        if only and "SKM_DV_Marine_" + role.capitalize() not in only:
+            continue
         build_character("SKM_DV_Marine_" + role.capitalize(), MARINE_SLOTS, marine, role)
     for model in ("trooper", "hunter", "breacher", "sentinel"):
+        if only and "SKM_DV_Frame_" + model.capitalize() not in only:
+            continue
         build_character("SKM_DV_Frame_" + model.capitalize(), FRAME_SLOTS, frame_model, model)
     log("OK")
 except Exception:

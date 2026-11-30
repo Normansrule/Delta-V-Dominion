@@ -35,6 +35,27 @@ is designed in but not yet tested over two machines.
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
 
+### What's new in 0.45: the cast remodelled in Blender, with real faces
+
+<p align="center">
+  <img src="docs/media/v045/marine_face.jpg" width="356" alt="An Accord marine aiming, a real human face under the helmet">
+  <img src="docs/media/v045/radio_face.jpg" width="356" alt="The radio operator, a different person with a darker skin tone">
+  <br>
+  <img src="docs/media/v045/rifleman.jpg" width="356" alt="A rifleman in camo fatigues, plate carrier and helmet aiming his rifle">
+  <img src="docs/media/v045/warframe.jpg" width="356" alt="A CINDER war-frame with glowing optics and core, aiming">
+  <br><sup>All captured in the engine.</sup>
+</p>
+
+- **Every character is now modelled in Blender** (`Scripts/blender_cast.py`, run headless): helmets, plate carriers,
+  pouches, MOLLE webbing, buckles, boot soles and laces, chin straps and an AR monocle on the marines; side plates,
+  cooling fins, cables, hydraulic ram sleeves and toe caps on the war-frames. Every piece is bevelled at real
+  widths in centimetres and subdivided where it should be soft, then skinned onto the UE5 skeleton by
+  `Scripts/build_characters.py`.
+- **Real human faces.** Each marine has their own head built with MakeHuman's MPFB2 for Blender (CC0 assets): a
+  different person per role, with their own skin tone and real eyes. The mannequin head is cut away at the collar and
+  the new head is welded on and weighted to the neck and head bones, so it moves with the animation.
+- `DVViewSoldier` portraits take a height, for close-ups of faces.
+
 ### What's new in 0.44: a real cast, modelled and skinned
 
 <p align="center"><img src="docs/media/v044/cast.jpg" width="720" alt="An Accord rifleman, a radio operator and medic from behind, and two CINDER war-frames, each one welded skinned character"></p>
@@ -285,7 +306,7 @@ They're updated at each milestone with `python Scripts/make_progress_bars.py`.
 | Kestrel hub | <img src="docs/media/progress/kestrel.svg" width="260" alt="86%"> | Hangar, war table, armoury, lockers, memorial; fly home and launch out with no loading screen; the hangar remembers | Talking with the crew |
 | Towns and factions | <img src="docs/media/progress/towns.svg" width="260" alt="56%"> | Rook's Rest, Brasshaven's Valve Quarter, Hollyhock Vale, 6 factions with standing, 5 contracts, townsfolk who flee gunfire | Town hubs with contracts on the new worlds |
 | Co-op | <img src="docs/media/progress/coop.svg" width="260" alt="25%"> | Server-authoritative design, replicated combat and vehicles | Not yet played over two machines; sessions through Epic Online Services (EOS), Easy Anti-Cheat |
-| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="38%"> | Realistic infantry kit (camo fatigues, plate carriers, helmets, 4 roles) and 4 war-frame robot models; field works props; generated PBR surface library on every terrain, rock, building and vehicle; world coat (dust, snow, wet); grass; per-world grade; new HUD, title screen and menus; generated sounds | Sculpted character, vehicle and environment models; scanned textures; music |
+| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="38%"> | Blender-modelled cast: 4 marines with real MPFB2 faces and 4 war-frame robots; field works props; generated PBR surface library on every terrain, rock, building and vehicle; world coat (dust, snow, wet); grass; per-world grade; new HUD, title screen and menus; generated sounds | Sculpted vehicle and environment models; facial animation; scanned textures; music |
 | Campaign and story | <img src="docs/media/progress/campaign.svg" width="260" alt="32%"> | Story bible, mission intros, radio chatter, Acts I and II settings, all three Act IV cure worlds | Cinematics, Acts III and IV, the Static virus arc |
 
 ## Roadmap
@@ -1033,7 +1054,8 @@ flowchart TD
 
 ## Known limitations
 
-- **Art is kit-bashed.** Characters, vehicles and buildings are assembled from engine primitives. Since 0.40 every
+- **Art is kit-bashed.** Vehicles and buildings are assembled from engine primitives (since 0.45 the characters
+  are modelled in Blender). Since 0.40 every
   surface carries generated PBR materials (relief, wear, dust, snow and wet), but there are no sculpted models or
   scanned textures yet. Photoreal ground needs scanned assets (for example the free Quixel packs) added from the
   Epic launcher.
@@ -1053,8 +1075,8 @@ in `Scripts/`, design notes in `docs/`.
 ## Credits and originality
 
 All the characters, places, factions, story, maps, sounds and code are original to this project. The worlds and
-vehicles are built in code and Python from engine primitives. Characters use the UE5 template mannequins that ship
-with the engine. The design references (Halo, Helldivers, Star Wars Outlaws, Red Dead Redemption 2 and others) are
+vehicles are built in code and Python from engine primitives. Characters are modelled in Blender on the UE5 template
+skeleton that ships with the engine; the marines' heads are made with MPFB2 (MakeHuman for Blender, CC0 assets). The design references (Halo, Helldivers, Star Wars Outlaws, Red Dead Redemption 2 and others) are
 studied for principles only; nothing is copied from them.
 
 Open-source projects studied for technique, with no code taken: Red Blob Games' mapgen4 and Azgaar's Fantasy Map
