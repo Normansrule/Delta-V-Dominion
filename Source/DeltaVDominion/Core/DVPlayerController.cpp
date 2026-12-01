@@ -1,5 +1,6 @@
 #include "Core/DVPlayerController.h"
 #include "Characters/DVSoldierCharacter.h"
+#include "Core/DVSentryDrone.h"
 #include "Characters/DVCharacterMovementComponent.h"
 #include "Characters/DVCommandComponent.h"
 #include "Core/DVGameMode.h"
@@ -741,6 +742,28 @@ void ADVPlayerController::DVViewTag(const FString& Tag, float Distance, float He
 	{
 		Cam->GetCameraComponent()->SetFieldOfView(55.f);
 		SetViewTarget(Cam);
+	}
+}
+
+void ADVPlayerController::DVDroneTest(int32 Hunter, float Delay)
+{
+	if (Delay > 0.f)
+	{
+		FTimerHandle Handle;
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &ADVPlayerController::DVDroneTest, Hunter, 0.f), Delay, false);
+		return;
+	}
+	if (APawn* P = GetPawn())
+	{
+		const FVector Where = P->GetActorLocation() + P->GetActorForwardVector() * 2500.f + FVector(0.f, 0.f, 600.f);
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Params.bDeferConstruction = true;
+		if (ADVSentryDrone* D = GetWorld()->SpawnActor<ADVSentryDrone>(ADVSentryDrone::StaticClass(), Where, FRotator::ZeroRotator, Params))
+		{
+			D->bHunter = Hunter != 0;
+			D->FinishSpawning(FTransform(Where));
+		}
 	}
 }
 

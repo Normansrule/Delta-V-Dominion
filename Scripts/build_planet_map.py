@@ -3482,6 +3482,17 @@ def build_frontier(mats, rocks, rock_mat):
             sc.set_editor_property("max_scale", 0.6)
             sc.set_editor_property("seed", B["seed"] * 10 + 50 + i)
         log("frontier site %s at %d m" % (name, int(r / 100)))
+    # Hunter drones (v0.48): red-eyed pairs roaming wide loops across the open country.
+    drone = unreal.load_class(None, "/Script/DeltaVDominion.DVSentryDrone")
+    for k in range(6 if drone else 0):
+        a = random.uniform(0, 2 * math.pi)
+        r = random.uniform(30000, 70000)
+        hx, hy = math.cos(a) * r, math.sin(a) * r
+        d = spawn(drone, "Hunter_Drone%d" % k, (hx, hy, ground(hx, hy) + 1400), folder="Enemies")
+        d.set_editor_property("hunter", True)
+        d.set_editor_property("patrol_radius", random.uniform(8000, 18000))
+        d.set_editor_property("altitude", random.uniform(1000, 1600))
+        d.set_editor_property("sight_range", 6000.0)
     power_line(mats, N)
     wrecks(mats, N)
     # A vista over the frontier from above the arena ("DVShowcase 9").
@@ -3628,15 +3639,15 @@ def site_dressing(tag, x, y, mats, N):
     for k in range(3):
         bx_, by_ = x + math.cos(a) * 2400 + math.cos(a + 1.57) * (k - 1) * 420, y + math.sin(a) * 2400 + math.sin(a + 1.57) * (k - 1) * 420
         jersey("%s_Barrier%d" % (tag, k), bx_, by_, math.degrees(a) + 90 + rng.uniform(-10, 10), mats)
-    # Sentry drones: glowing orbs hovering over the site.
-    for k in range(3):
+    # Sentry drones (v0.48, ADVSentryDrone): they patrol round the site and come for you when you're seen.
+    drone = unreal.load_class(None, "/Script/DeltaVDominion.DVSentryDrone")
+    for k in range(3 if drone else 0):
         a = rng.uniform(0, 2 * math.pi)
         dx, dy = x + math.cos(a) * rng.uniform(500, 1600), y + math.sin(a) * rng.uniform(500, 1600)
-        dz = ground(dx, dy) + rng.uniform(450, 900)
-        place(lib.load_asset("/Engine/BasicShapes/Sphere"), "%s_Drone%d" % (tag, k), (dx, dy, dz), rot(), (0.5, 0.5, 0.36), N["black"], "Frontier")
-        kbox("%s_DroneEye%d" % (tag, k), (dx, dy, dz - 6), (52, 52, 6), N["pink"] if k % 2 else N["cyan"])
-        for j in range(2):
-            kbox("%s_DroneArm%d_%d" % (tag, k, j), (dx, dy, dz + 8), (90, 8, 4), metal, 90 * j + 45)
+        d = spawn(drone, "%s_Drone%d" % (tag, k), (x, y, ground(x, y) + rng.uniform(600, 900)), folder="Enemies")
+        d.set_editor_property("patrol_radius", rng.uniform(900, 1900))
+        d.set_editor_property("altitude", rng.uniform(550, 850))
+        d.tags = [unreal.Name("Drone_" + tag)]
     # A holo warning panel on posts, facing the way you come in.
     hx, hy = x + math.cos(a) * 2900, y + math.sin(a) * 2900
     h0 = ground(hx, hy)

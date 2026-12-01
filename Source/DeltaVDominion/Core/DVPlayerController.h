@@ -149,6 +149,9 @@ public:
 	/** Capture: "DVWearCast Team Index" dresses every soldier of that team in cast model Index. */
 	UFUNCTION(Exec)
 	void DVWearCast(int32 Team, int32 Index);
+	/** Tests: "DVDroneTest [Hunter] [Delay]" puts a CINDER drone 25 m in front of you after Delay seconds. */
+	UFUNCTION(Exec)
+	void DVDroneTest(int32 Hunter = 1, float Delay = 0.f);
 	/** Capture: "DVViewTag Tag [Distance] [Height]" frames the actors tagged Tag (e.g. a story scene). */
 	UFUNCTION(Exec)
 	void DVViewTag(const FString& Tag, float Distance = 1400.f, float Height = 500.f);

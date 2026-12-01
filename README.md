@@ -35,6 +35,24 @@ is designed in but not yet tested over two machines.
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
 
+### What's new in 0.48: CINDER drones take to the air
+
+<p align="center">
+  <img src="docs/media/v048/drones.jpg" width="356" alt="Cyan-eyed CINDER sentry drones patrolling over a forge outpost among antenna masts">
+  <img src="docs/media/v048/drone_lander.jpg" width="356" alt="A sentry drone hovering over the hull of a crashed CINDER lander">
+  <br><sup>Captured in the engine.</sup>
+</p>
+
+- **A new enemy: CINDER drones.** Black spheres on spinning rotor arms, with one glowing eye. **Sentry drones**
+  (cyan eyes) guard every frontier site in threes. **Hunter drones** (red eyes) roam wide loops across the
+  open country in sixes per world, fly faster, hit harder and take more to bring down.
+- **How they fight:** they patrol until they see a squad soldier, then close to a stand-off range, circle you and
+  fire short bursts of bolts. Their accuracy falls off with range and with how fast you're moving, so keep moving.
+  Shoot one from out of sight and it comes for you.
+- **Bringing them down:** rifles, blasts and grenades all hit them. A downed drone spins out, falls and bursts on
+  the ground. You get a hit marker, a kill feed line and requisition for each one.
+- `DVDroneTest [Hunter] [Delay]` (dev console) puts a drone in front of you, for testing.
+
 ### What's new in 0.47: a lighter build and a lot more detail
 
 <p align="center">

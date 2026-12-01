@@ -1,4 +1,5 @@
 #include "Combat/DVGA_FireWeapon.h"
+#include "Core/DVSentryDrone.h"
 #include "Characters/DVTownsfolk.h"
 #include "Combat/DVWeaponBase.h"
 #include "Combat/DVWeaponData.h"
@@ -259,6 +260,12 @@ void UDVGA_FireWeapon::ProcessShotOnServer(const FGameplayAbilityTargetDataHandl
 					SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
 				}
 			}
+		}
+
+		// Drones (v0.48): no ability system either; they keep their own health.
+		if (ADVSentryDrone* Drone = Soldier->TeamId == 1 ? Cast<ADVSentryDrone>(HitActor) : nullptr)
+		{
+			Drone->TakeHit(WeaponData->Damage, const_cast<ADVSoldierCharacter*>(Soldier));
 		}
 
 		// Vehicles: hull damage instead of GAS (they have no ability system).

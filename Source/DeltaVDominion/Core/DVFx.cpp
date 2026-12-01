@@ -1,5 +1,6 @@
 #include "Core/DVFx.h"
 #include "Core/DVSpace.h"
+#include "Core/DVSentryDrone.h"
 #include "Characters/DVTownsfolk.h"
 #include "Vehicles/DVVehicleKit.h"
 #include "Sound/SoundBase.h"
@@ -226,6 +227,11 @@ void DVFx::Explosion(UWorld* World, const FVector& Location, float Scale)
 
 void DVCombat::ApplyDamage(ADVSoldierCharacter* Shooter, AActor* Target, float Damage, bool bFriendlyFire)
 {
+	if (ADVSentryDrone* Drone = Cast<ADVSentryDrone>(Target))
+	{
+		Drone->TakeHit(Damage, Shooter);
+		return;
+	}
 	if (!Cast<ADVSoldierCharacter>(Target))
 	{
 		if (UDVSeatComponent* Seat = UDVSeatComponent::FindOn(Target))
@@ -271,6 +277,15 @@ void DVCombat::RadialDamage(ADVSoldierCharacter* Shooter, const FVector& Center,
 	if (Shooter->TeamId == 1)
 	{
 		ADVTownsfolk::BlastNear(Shooter->GetWorld(), Center, Radius * 0.8f, Shooter);
+	}
+	// Drones (v0.48): blasts knock them out of the sky.
+	for (TActorIterator<ADVSentryDrone> It(Shooter->GetWorld()); It; ++It)
+	{
+		const float Dist = FMath::Max(0.f, FVector::Dist(It->GetActorLocation(), Center) - ADVSentryDrone::Radius);
+		if (Dist <= Radius && Shooter->TeamId == 1)
+		{
+			It->TakeHit(Damage * (1.f - 0.7f * Dist / Radius), Shooter);
+		}
 	}
 	// Space battle targets: measured to their hit sphere.
 	for (TActorIterator<ADVSpaceTarget> It(Shooter->GetWorld()); It; ++It)
