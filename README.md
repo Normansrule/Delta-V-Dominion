@@ -35,6 +35,27 @@ is designed in but not yet tested over two machines.
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
 
+### What's new in 0.47: a lighter build and a lot more detail
+
+<p align="center">
+  <img src="docs/media/v047/site.jpg" width="356" alt="A CINDER forge outpost dressed with generators, cable runs, crates, fuel cells, antenna masts and sentry drones">
+  <img src="docs/media/v047/pylons.jpg" width="356" alt="CINDER power pylons striding across the open country with cables slung between them">
+  <br><sup>Captured in the engine.</sup>
+</p>
+
+- **A lighter build.** Each open-world terrain is now an adaptive mesh: dense where the ground changes and sparse
+  where it doesn't, with compact Nanite data. That halves each terrain (about 50 MB to 27 MB), and the generated
+  kit is decimated to a sensible budget.
+- **Lived-in CINDER sites.** Every site now has humming generators with glowing vents and cable runs snaking
+  in to the centre, lots of supply crates and fuel cells, guyed antenna masts with blinking caps, hazard-striped pads,
+  barrier lines on the approach, sentry drones hovering overhead and a holo warning sign where you come in.
+- **Open country with history.** A line of CINDER power pylons strides across every open world, with its
+  insulators glowing and cables slung between them. Burnt-out wrecks from earlier battles lie half-sunk in the ground.
+- **Neon on the compound**: roof-edge strips, a holo billboard and lit rings up the comms tower.
+- **More detail on the marines**: a glowing IFF strip and battery pack on the back of the helmet, a helmet light,
+  a wrist computer with a lit screen, and shoulder pads with unit patches. The sentinel war-frame wears a
+  TRELLIS-generated graphite chest plate.
+
 ### What's new in 0.46: open worlds, neon CINDER sites, and characters that breathe
 
 <p align="center">

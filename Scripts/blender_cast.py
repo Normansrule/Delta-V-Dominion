@@ -171,6 +171,13 @@ class Kit:
             local = Vector((q.y / ey * size[0], -q.x / ex * size[1], q.z / ez * size[2] + lift))
             v.co = frame @ local + c
         ob["uvmode"] = "mesh"
+        tris = sum(len(p.vertices) - 2 for p in me.polygons)
+        if tris > 16000:
+            # v0.47: generated meshes come out dense and even; a planar-aware collapse keeps the silhouette and the
+            # baked texture at a fraction of the size.
+            dec = ob.modifiers.new("decimate", "DECIMATE")
+            dec.ratio = 16000.0 / tris
+            dec.use_collapse_triangulate = True
         img = None
         for m in me.materials:
             if m and m.use_nodes:
@@ -335,6 +342,11 @@ def marine(k, role):
     k.rod(top + R * 9.5 + F * 6 + Up * 1.5, top + R * 4 + F * 10.5 - Up * 3.0, 0.8, P)
     k.piece("visor", top + R * 3.6 + F * 11.0 - Up * 3.8, (1.5, 5.5, 3.6), L)
     k.piece("slab", top + R * 3.6 + F * 11.7 - Up * 5.4, (0.3, 4.0, 0.3), C)
+    # v0.47 detail: an IFF strip glowing on the back of the helmet, a battery pack under it, and a helmet light.
+    k.piece("slab", top - F * 12.2 + Up * 3.5, (0.6, 9, 1.4), C)
+    k.piece("box", top - F * 11.8 + Up * 0.5, (3.5, 7, 4.5), P)
+    k.piece("cyl", top + R * 10.8 + F * 4 + Up * 2.5, (2.6, 2.6, 5), P, x_axis=R, z_hint=F)
+    k.piece("cyl", top + R * 10.8 + F * 6.6 + Up * 2.5, (2.2, 2.2, 0.6), L, x_axis=F, z_hint=R)
     # Plate carrier: curved plates in a camo cover, MOLLE webbing, cummerbund, padded shoulder straps with buckles.
     core = chest.lerp(belly, 0.35)
     if role in ("rifleman", "gunner") and k.glb(TRELLIS + "/vest_marine.glb", VEST, core + Up * 4 + F * 1.5, (36, 42, 50)):
@@ -404,6 +416,15 @@ def marine(k, role):
         k.piece("box", foot + F * 5 - Up * 3, (12, 28, 13), LE, x_axis=R)
         k.piece("box", foot + F * 5 - Up * 9.2, (13, 29.5, 2.6), BK, x_axis=R)                    # sole
         k.piece("slab", foot + F * 12.5 - Up * 0.5, (0.5, 3.0, 7), BK, x_axis=F)                   # laces
+        if side == "_l":
+            # v0.47 detail: a wrist computer with a lit screen on the left forearm.
+            wrist = low.lerp(hand, 0.55)
+            k.piece("box", wrist + Up * 4.2, (9, 6, 1.8), P, x_axis=(hand - low).normalized(), z_hint=Up)
+            k.piece("slab", wrist + Up * 5.2, (6.5, 4.2, 0.3), C, x_axis=(hand - low).normalized(), z_hint=Up)
+        # Shoulder pads with a unit patch.
+        sh = k.B("upperarm" + side)
+        k.piece("plate", sh + R * (out * 4) + Up * 4, (5, 14, 12), KC, x_axis=R * out, z_hint=Up)
+        k.piece("slab", sh + R * (out * 6.8) + Up * 3, (0.5, 5, 5), RD if side == "_r" else BK, x_axis=R * out, z_hint=Up)
         if side == "_r":
             k.limb("box", "thigh" + side, "calf" + side, 0.3, 18, 9, 5, R * 11, P)
         if side == "_l" and role == "medic":
@@ -412,6 +433,7 @@ def marine(k, role):
 
 EN, AR, FR, CH, GR, HZ, GA = range(7)
 HELM = 7        # the TRELLIS helmet's own textured slot
+CHEST = 8       # the TRELLIS chest plate's (v0.47)
 TRELLIS = "C:/Users/Public/dvtest/trellis"
 
 
@@ -450,7 +472,8 @@ def frame_model(k, model):
         k.rod(head + R * (5 * s) - Up * 5 - F * 2, chest + R * (7 * s) + Up * 5 - F * 3, 1.4, CH)
         k.rod(head + R * (3 * s) - Up * 6 - F * 4, chest + R * (4 * s) + Up * 2 - F * 8, 0.9, FR)     # cables
     core = chest.lerp(belly, 0.4)
-    k.piece("torso", core + Up * 2, (27, 38, 38), AR, subsurf=2)
+    if not (model == "sentinel" and k.glb(TRELLIS + "/alt/chest_robot_s2.glb", CHEST, core + Up * 3, (30, 44, 44))):
+        k.piece("torso", core + Up * 2, (27, 38, 38), AR, subsurf=2)
     k.piece("cyl", core + F * 13.4 + Up * 2, (6, 6, 1.6), GR, x_axis=R, z_hint=F)
     k.piece("cyl", core + F * 13.0 + Up * 2, (9, 9, 1.2), FR, x_axis=R, z_hint=F)
     for i in range(-2, 3):

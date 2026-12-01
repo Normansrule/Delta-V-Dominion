@@ -1115,12 +1115,23 @@ def glow(name, color, strength):
 # Meshes (GeometryScript)
 # --------------------------------------------------------------------------------------------
 
-def save_mesh(dm, name, nanite=True):
+def save_mesh(dm, name, nanite=True, compact=False):
     path = ENV + "/Meshes/" + name
     if lib.does_asset_exist(path):
         lib.delete_asset(path)
     opts = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
     opts.set_editor_property("enable_nanite", nanite)
+    if nanite and compact:
+        # v0.47: terrain is smooth at metre scale, so most of its Nanite detail data can go. Trim it, store positions
+        # to 4 cm and normals to 8 bits, and keep only a coarse fallback mesh: a third of the size on disk.
+        ns = unreal.MeshNaniteSettings()
+        ns.set_editor_property("enabled", True)
+        ns.set_editor_property("trim_relative_error", 1.0)
+        ns.set_editor_property("position_precision", -2)
+        ns.set_editor_property("normal_precision", 8)
+        ns.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.RELATIVE_ERROR)
+        ns.set_editor_property("fallback_relative_error", 6.0)
+        opts.set_editor_property("nanite_settings", ns)
     opts.set_editor_property("enable_collision", True)
     mesh, outcome = gs.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(dm, path, opts)
     if mesh is None:
@@ -1139,23 +1150,29 @@ def recompute(dm):
 def make_terrain():
     name = "SM_TerrainV3" if frontier() else "SM_TerrainV2"
     path = ENV + "/Meshes/" + name
-    if lib.does_asset_exist(path) and not REBUILD:
+    if lib.does_asset_exist(path) and not REBUILD and "-terrain" not in sys.argv:
         return lib.load_asset(path)
     dm = unreal.DynamicMesh()
     size, steps = 60000.0, 600     # a vertex every metre: Nanite keeps it cheap, and the micro relief needs it
     if frontier():
-        size, steps = 2 * (FRONTIER_R + 8000.0), 1200     # 2.4 km of open country, a vertex every 2 m
+        size, steps = 2 * (FRONTIER_R + 8000.0), 960      # 2.4 km of open country, a vertex every 2.5 m
     gs.GeometryScript_Primitives.append_rectangle_xy(dm, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(), size, size, steps, steps)
     _, positions, _ = gs.GeometryScript_MeshQueries.get_all_vertex_positions(dm, False)
     pts = list(gs.GeometryScript_List.convert_vector_list_to_array(positions))
     for i, p in enumerate(pts):
         pts[i] = unreal.Vector(p.x, p.y, terrain_height(p.x, p.y))
     gs.GeometryScript_MeshEdits.set_all_mesh_vertex_positions(dm, gs.GeometryScript_List.convert_array_to_vector_list(pts))
+    if frontier():
+        # v0.47: keep the shape to within 12 cm and drop the vertices the gentle ground doesn't need.
+        so = unreal.GeometryScriptSimplifyMeshOptions()
+        so.set_editor_property("auto_compact", True)
+        gs.GeometryScript_MeshSimplification.apply_simplify_to_tolerance(dm, 12.0, so)
+        log("terrain simplified to %d tris" % dm.get_triangle_count())
     recompute(dm)
     plane = unreal.Transform(scale=unreal.Vector(400.0, 400.0, 1.0))
     gs.GeometryScript_UVs.set_mesh_u_vs_from_planar_projection(dm, 0, plane, unreal.GeometryScriptMeshSelection())
     log("terrain verts %d" % len(pts))
-    return save_mesh(dm, name)
+    return save_mesh(dm, name, compact=True)
 
 
 def make_rock(index):
@@ -3029,6 +3046,15 @@ def build():
                                          (1200, -700, 60), (1300, 600, 110), (-300, 1100, 0), (-1900, -800, 20), (200, -2000, 70)]):
             jersey("Barrier_%02d" % i, x, y, yaw, mats)
 
+        # v0.47: CINDER's neon on the bunker: roof-edge strips, a holo billboard on the roof, light on the tower.
+        N = neon_mats()
+        block("Bunker_NeonE", (bx + 812, by, bz + 470), (6, 1200, 14), N["pink"])
+        block("Bunker_NeonW", (bx - 812, by, bz + 470), (6, 1200, 14), N["cyan"])
+        block("Bunker_NeonS", (bx, by - 612, bz + 470), (1600, 6, 14), N["pink"])
+        block("Bunker_Billboard", (bx - 200, by + 300, bz + 720), (20, 700, 360), N["holo_pink"], 0)
+        block("Bunker_BillboardFrame", (bx - 200, by + 300, bz + 905), (30, 720, 14), N["violet"], 0)
+        for i in range(3):
+            block("Tower_Neon%d" % i, (bx + 1100, by + 900, bz + 500 + i * 500), (200, 200, 10), N["cyan"], 0, folder="Tower")
         floodlight("Flood_N", bx - 900, by + 900, 200, mats)
         floodlight("Flood_S", bx - 900, by - 900, 160, mats)
         floodlight("Flood_W", -200, 2300, 250, mats)
@@ -3418,6 +3444,7 @@ def build_frontier(mats, rocks, rock_mat):
         x, y = math.cos(a) * r, math.sin(a) * r
         tag = "Site_%s" % kind
         builder(tag, x, y, mats, N)
+        site_dressing(tag, x, y, mats, N)
         name = "%s %s" % (title, names[i])
         gz = ground(x, y)
         if site_cls:
@@ -3455,6 +3482,8 @@ def build_frontier(mats, rocks, rock_mat):
             sc.set_editor_property("max_scale", 0.6)
             sc.set_editor_property("seed", B["seed"] * 10 + 50 + i)
         log("frontier site %s at %d m" % (name, int(r / 100)))
+    power_line(mats, N)
+    wrecks(mats, N)
     # A vista over the frontier from above the arena ("DVShowcase 9").
     vx, vy = -9000.0, -6000.0
     cam = spawn(unreal.CameraActor, "ShowcaseCam_9", (vx, vy, ground(vx, vy) + 4200), folder="Cameras")
@@ -3511,6 +3540,172 @@ def build_frontier(mats, rocks, rock_mat):
             block("Camp_Post%d" % k, (-4300 + ox, -760 + oy, ground(-4300 + ox, -760 + oy) + 150), (14, 14, 300), mats["gunmetal"], folder="Characters")
         block("Camp_Table", (-4300, -760, ground(-4300, -760) + 80), (300, 120, 10), mats["gunmetal"], 0, folder="Characters")
         block("Camp_HoloMap", (-4300, -760, ground(-4300, -760) + 150), (240, 100, 6), N["holo"], 0, folder="Characters")
+
+
+def kit(name):
+    if name not in _NEON:
+        _NEON[name] = lib.load_asset("/Game/Characters/Gear/" + name) or CHAMFER
+    return _NEON[name]
+
+
+def kbox(label, loc, size, mat, yaw=0.0, pitch=0.0, roll=0.0, folder="Frontier"):
+    """A small detail box from the gear kit (bevelled, with collision), sized in cm."""
+    return place(kit("SM_Kit_Box"), label, loc, rot(pitch=pitch, yaw=yaw, roll=roll), (size[0] / 100.0, size[1] / 100.0, size[2] / 100.0), mat, folder)
+
+
+def kcyl(label, loc, dia, h, mat, pitch=0.0, yaw=0.0, folder="Frontier"):
+    return place(kit("SM_Kit_Cyl"), label, loc, rot(pitch=pitch, yaw=yaw), (dia / 100.0, dia / 100.0, h / 100.0), mat, folder)
+
+
+def cable(label, a, b, dia, mat, folder="Frontier"):
+    """A straight cable or pipe run from a to b."""
+    dx, dy, dz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+    length = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if length < 1.0:
+        return
+    yaw = math.degrees(math.atan2(dy, dx))
+    pitch = math.degrees(math.atan2(dz, math.sqrt(dx * dx + dy * dy)))
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+    kbox(label, mid, (length, dia, dia), mat, yaw=yaw, pitch=pitch, folder=folder)
+
+
+def site_dressing(tag, x, y, mats, N):
+    """The lived-in layer on every frontier site (v0.47): supply crates and fuel cells, cable runs snaking to
+    the generators, antenna masts with blinking caps, hazard-striped pads, barriers, hovering sentry drones and
+    holo warning panels. Seeded per site, so rebuilds match."""
+    rng = random.Random(tag)
+    gz = ground(x, y)
+    metal = mats["gunmetal"]
+    # Generators: a pair of humming units with glowing vents, cables from each to the heart of the site.
+    for k in range(2):
+        a = rng.uniform(0, 2 * math.pi)
+        gx, gy = x + math.cos(a) * rng.uniform(1100, 1700), y + math.sin(a) * rng.uniform(1100, 1700)
+        g = ground(gx, gy)
+        yaw = math.degrees(a)
+        kbox("%s_Gen%d" % (tag, k), (gx, gy, g + 75), (240, 140, 150), N["panel"], yaw)
+        kbox("%s_GenVent%d" % (tag, k), (gx, gy, g + 152), (180, 100, 10), N["cyan"] if k else N["pink"], yaw)
+        kcyl("%s_GenStack%d" % (tag, k), (gx + 60, gy, g + 220), 30, 160, metal)
+        kbox("%s_GenStripe%d" % (tag, k), (gx, gy, g + 2), (300, 200, 4), mats["hazard"], yaw)
+        # The cable dips to the ground and runs in, in three segments.
+        p0 = (gx, gy, g + 40)
+        p1 = (gx + (x - gx) * 0.35, gy + (y - gy) * 0.35, ground(gx + (x - gx) * 0.35, gy + (y - gy) * 0.35) + 6)
+        p2 = (gx + (x - gx) * 0.75, gy + (y - gy) * 0.75, ground(gx + (x - gx) * 0.75, gy + (y - gy) * 0.75) + 6)
+        p3 = (x + (gx - x) * 0.3, y + (gy - y) * 0.3, gz + 80)
+        for j, (u, v) in enumerate(((p0, p1), (p1, p2), (p2, p3))):
+            cable("%s_Cable%d_%d" % (tag, k, j), u, v, 9, mats["concrete_dark"])
+    # Supply crates and fuel cells, stacked in a lot.
+    lx, ly = x + rng.uniform(-1800, 1800), y + rng.uniform(-1800, 1800)
+    for k in range(7):
+        cx, cy = lx + rng.uniform(-350, 350), ly + rng.uniform(-350, 350)
+        c = ground(cx, cy)
+        w = rng.choice((90, 120, 160))
+        stack = 1 + (rng.random() < 0.35)
+        for j in range(stack):
+            kbox("%s_Crate%d_%d" % (tag, k, j), (cx, cy, c + w * 0.35 + j * w * 0.7), (w, w * 0.8, w * 0.7),
+                 rng.choice((N["white"], N["panel"], mats["olive"], mats["navy"])), rng.uniform(0, 90))
+        if rng.random() < 0.5:
+            kbox("%s_CrateTag%d" % (tag, k), (cx, cy, c + w * 0.72 + (stack - 1) * w * 0.7), (w * 0.5, 6, 6), N["cyan"] if k % 2 else N["pink"], rng.uniform(0, 90))
+    for k in range(4):
+        fx, fy = lx + rng.uniform(-400, 400), ly + rng.uniform(-400, 400)
+        f = ground(fx, fy)
+        kcyl("%s_Cell%d" % (tag, k), (fx, fy, f + 70), 55, 140, N["white"])
+        kcyl("%s_CellBand%d" % (tag, k), (fx, fy, f + 95), 58, 10, N["violet"])
+    # Antenna masts with blinking caps.
+    for k in range(2):
+        a = rng.uniform(0, 2 * math.pi)
+        ax, ay = x + math.cos(a) * rng.uniform(600, 1400), y + math.sin(a) * rng.uniform(600, 1400)
+        g = ground(ax, ay)
+        h = rng.uniform(900, 1500)
+        kcyl("%s_Mast%d" % (tag, k), (ax, ay, g + h / 2), 14, h, metal)
+        for j in range(3):
+            kbox("%s_MastDish%d_%d" % (tag, k, j), (ax, ay, g + h * (0.55 + 0.15 * j)), (60, 8, 40), metal, rng.uniform(0, 360))
+        kbox("%s_MastCap%d" % (tag, k), (ax, ay, g + h + 15), (24, 24, 24), mats["strip_red"])
+        for j in range(3):
+            b = math.radians(120 * j)
+            cable("%s_Guy%d_%d" % (tag, k, j), (ax, ay, g + h * 0.8), (ax + math.cos(b) * h * 0.4, ay + math.sin(b) * h * 0.4, ground(ax + math.cos(b) * h * 0.4, ay + math.sin(b) * h * 0.4)), 2.5, metal)
+    # Barrier line on the approach.
+    a = math.atan2(-y, -x)
+    for k in range(3):
+        bx_, by_ = x + math.cos(a) * 2400 + math.cos(a + 1.57) * (k - 1) * 420, y + math.sin(a) * 2400 + math.sin(a + 1.57) * (k - 1) * 420
+        jersey("%s_Barrier%d" % (tag, k), bx_, by_, math.degrees(a) + 90 + rng.uniform(-10, 10), mats)
+    # Sentry drones: glowing orbs hovering over the site.
+    for k in range(3):
+        a = rng.uniform(0, 2 * math.pi)
+        dx, dy = x + math.cos(a) * rng.uniform(500, 1600), y + math.sin(a) * rng.uniform(500, 1600)
+        dz = ground(dx, dy) + rng.uniform(450, 900)
+        place(lib.load_asset("/Engine/BasicShapes/Sphere"), "%s_Drone%d" % (tag, k), (dx, dy, dz), rot(), (0.5, 0.5, 0.36), N["black"], "Frontier")
+        kbox("%s_DroneEye%d" % (tag, k), (dx, dy, dz - 6), (52, 52, 6), N["pink"] if k % 2 else N["cyan"])
+        for j in range(2):
+            kbox("%s_DroneArm%d_%d" % (tag, k, j), (dx, dy, dz + 8), (90, 8, 4), metal, 90 * j + 45)
+    # A holo warning panel on posts, facing the way you come in.
+    hx, hy = x + math.cos(a) * 2900, y + math.sin(a) * 2900
+    h0 = ground(hx, hy)
+    for j in (-1, 1):
+        kcyl("%s_SignPost%d" % (tag, j), (hx + math.cos(a + 1.57) * j * 120, hy + math.sin(a + 1.57) * j * 120, h0 + 120), 10, 240, metal)
+    kbox("%s_Sign" % tag, (hx, hy, h0 + 230), (8, 300, 120), N["holo_pink"], math.degrees(a))
+    kbox("%s_SignBar" % tag, (hx, hy, h0 + 296), (10, 300, 10), N["pink"], math.degrees(a))
+
+
+def power_line(mats, N):
+    """A line of CINDER power pylons striding across the frontier, insulators glowing, cables slung between them:
+    scale for the open country and a line to steer by."""
+    rng = random.Random(B["seed"] * 3 + 1)
+    a0 = rng.uniform(0, 2 * math.pi)
+    metal = mats["gunmetal"]
+    prev = None
+    for i in range(16):
+        t = -1.0 + 2.0 * i / 15.0
+        # A straight line across the country, passing 450 m from the operation.
+        x = math.cos(a0) * 45000 + math.cos(a0 + 1.57) * t * 95000
+        y = math.sin(a0) * 45000 + math.sin(a0 + 1.57) * t * 95000
+        if math.sqrt(x * x + y * y) > FRONTIER_R * 0.92:
+            prev = None
+            continue
+        g = ground(x, y)
+        h = 2600.0
+        yaw = math.degrees(a0)
+        for lx, ly in ((-160, -160), (160, -160), (-160, 160), (160, 160)):
+            px = x + lx * math.cos(a0) - ly * math.sin(a0)
+            py = y + lx * math.sin(a0) + ly * math.cos(a0)
+            cable("Pylon%02d_Leg%d%d" % (i, lx > 0, ly > 0), (px, py, ground(px, py)), (x + lx * 0.25, y + ly * 0.25, g + h), 26, metal, "Frontier")
+        kbox("Pylon%02d_Arm" % i, (x, y, g + h), (60, 1300, 60), metal, yaw)
+        kbox("Pylon%02d_Arm2" % i, (x, y, g + h - 500), (50, 900, 50), metal, yaw)
+        tips = []
+        for j, (off, z) in enumerate(((-620, h), (620, h), (-420, h - 500), (420, h - 500))):
+            ix = x - off * math.sin(math.radians(yaw))
+            iy = y + off * math.cos(math.radians(yaw))
+            kcyl("Pylon%02d_Ins%d" % (i, j), (ix, iy, g + z - 60), 34, 110, N["cyan"])
+            tips.append((ix, iy, g + z - 120))
+        if prev:
+            for j in range(4):
+                a, b = prev[j], tips[j]
+                mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 - 380)   # the sag
+                cable("Pylon%02d_Wire%d_a" % (i, j), a, mid, 5, mats["concrete_dark"], "Frontier")
+                cable("Pylon%02d_Wire%d_b" % (i, j), mid, b, 5, mats["concrete_dark"], "Frontier")
+        prev = tips
+
+
+def wrecks(mats, N):
+    """Old battles out in the country: burnt-out Accord trucks and fallen frames, half sunk in the ground."""
+    rng = random.Random(B["seed"] * 5 + 2)
+    for i in range(7):
+        a = rng.uniform(0, 2 * math.pi)
+        r = rng.uniform(15000, 80000)
+        x, y = math.cos(a) * r, math.sin(a) * r
+        g = ground(x, y)
+        yaw = rng.uniform(0, 360)
+        tilt = rng.uniform(-14, 14)
+        burnt = mats["soot"] if "soot" in mats else mats["concrete_dark"]
+        kbox("Wreck%d_Hull" % i, (x, y, g + 80), (520, 240, 160), burnt, yaw, pitch=tilt, roll=rng.uniform(-20, 20))
+        kbox("Wreck%d_Cab" % i, (x + math.cos(math.radians(yaw)) * 220, y + math.sin(math.radians(yaw)) * 220, g + 150), (160, 220, 130), burnt, yaw, pitch=tilt)
+        for j in range(3):
+            wx, wy = x + rng.uniform(-300, 300), y + rng.uniform(-300, 300)
+            kcyl("Wreck%d_Wheel%d" % (i, j), (wx, wy, ground(wx, wy) + 20), 110, 40, mats["concrete_dark"], pitch=90 if j else 20, yaw=rng.uniform(0, 360))
+        for j in range(5):
+            dx_, dy_ = x + rng.uniform(-600, 600), y + rng.uniform(-600, 600)
+            kbox("Wreck%d_Debris%d" % (i, j), (dx_, dy_, ground(dx_, dy_) + 8), (rng.uniform(40, 140), rng.uniform(30, 90), 12), burnt, rng.uniform(0, 360), roll=rng.uniform(-30, 30))
+        if rng.random() < 0.5:
+            site_light("Wreck%d_Ember" % i, (x, y, g + 120), (1.0, 0.4, 0.1), 300.0, 900.0)
 
 
 def build_skyline(mats):

@@ -215,6 +215,7 @@ FRAME_SLOTS = [
     ("Hazard", dict(Color=(0.85, 0.28, 0.03), Fabric=0, Wear=0.85, UVScale=0.05, Roughness=0.5)),
     ("GlowAmber", dict(Color=(1.0, 0.45, 0.05), Emissive=(18.0, 8.0, 0.9), Wear=0, UVScale=0.05, Roughness=0.3)),
     ("Helm", dict(Roughness=0.4, Metallic=0.6)),      # v0.46: the TRELLIS robot helmet, textured
+    ("Chest", dict(Roughness=0.45, Metallic=0.5)),    # v0.47: the TRELLIS chest plate (sentinel), textured
 ]
 
 
@@ -522,7 +523,7 @@ def build_character(name, slots, dress, variant):
             slot = "Skin_" + variant
         if str(i) in textures:
             mats[unreal.Name("%02d_%s" % (i, slot))] = textured_instance(textures[str(i)], params)
-        elif slot in ("Vest", "Helm"):
+        elif slot in ("Vest", "Helm", "Chest"):
             mats[unreal.Name("%02d_%s" % (i, slot))] = material_instance("Polymer", MARINE_SLOTS[2][1])     # unused here
         else:
             mats[unreal.Name("%02d_%s" % (i, slot))] = material_instance(slot, params)
