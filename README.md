@@ -35,6 +35,38 @@ is designed in but not yet tested over two machines.
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
 
+### What's new in 0.46: open worlds, neon CINDER sites, and characters that breathe
+
+<p align="center">
+  <img src="docs/media/v046/vista.jpg" width="720" alt="Looking out from above the operation over kilometres of open country to a far mountain range">
+  <br>
+  <img src="docs/media/v046/spire.jpg" width="356" alt="A CINDER relay spire: a black mast ringed in neon, a pink holo panel, its garrison standing guard">
+  <img src="docs/media/v046/frames.jpg" width="356" alt="Two war-frames in the new TRELLIS-generated helmet with a glowing red visor">
+  <br><sup>All captured in the engine.</sup>
+</p>
+
+- **Open worlds.** Thirteen worlds now run 2.4 km across: the operation sits in the middle, the ring of mesas around
+  it drops to low berms you can cross, and open country rolls out to a far mountain range.
+- **CINDER sites, a side mission each.** Every open world has four sites out in the frontier, each with its own
+  garrison: a neon-ringed **relay spire**, a **forge outpost**, a **crashed lander** still burning and a **signal
+  obelisk**. The compass and the HUD mark each one with its name, distance and garrison. Clearing a site pays
+  requisition and gets a call on the radio, and clearing all four pays a bonus. Neon light trails lead out to them
+  from the operation. Site garrisons don't count toward the operation's own clear, so the side missions stay optional.
+
+<p align="center"><img src="docs/media/v046/sites.jpg" width="720" alt="A forge outpost on Io, a signal obelisk on Gaia, a crashed lander on Kepler and the open plain of Mars"></p>
+- **A sci-fi skyline on every world**: a space tether climbing out of the haze with lit rings on it, and the dark,
+  neon-banded arcologies of the colony on the horizon.
+- **Characters you can talk to at the landing zone**: a quartermaster, a Raven pilot, a field medic and a recon
+  sergeant in the cast's uniforms, each with something to tell you.
+- **Characters that aren't stiff.** A procedural layer runs on top of every character's animation: breathing in the
+  chest and shoulders, a slow weight shift, leaning into turns and forward when running, and when nobody's shooting
+  the rifle drops to low ready and the head looks around. It snaps back to ready the moment they're alerted.
+
+<p align="center"><img src="docs/media/v046/idle.gif" width="360" alt="A marine at ease: breathing, weight shifting, the rifle at low ready"></p>
+- **Generated kit (TRELLIS).** Two marines now wear a coyote plate carrier, and two war-frame models a graphite
+  helmet with a glowing red visor, both generated with Microsoft's TRELLIS (MIT) on a local GPU, textured, and
+  fitted to the skeleton in Blender.
+
 ### What's new in 0.45: the cast remodelled in Blender, with real faces
 
 <p align="center">
@@ -306,7 +338,7 @@ They're updated at each milestone with `python Scripts/make_progress_bars.py`.
 | Kestrel hub | <img src="docs/media/progress/kestrel.svg" width="260" alt="86%"> | Hangar, war table, armoury, lockers, memorial; fly home and launch out with no loading screen; the hangar remembers | Talking with the crew |
 | Towns and factions | <img src="docs/media/progress/towns.svg" width="260" alt="56%"> | Rook's Rest, Brasshaven's Valve Quarter, Hollyhock Vale, 6 factions with standing, 5 contracts, townsfolk who flee gunfire | Town hubs with contracts on the new worlds |
 | Co-op | <img src="docs/media/progress/coop.svg" width="260" alt="25%"> | Server-authoritative design, replicated combat and vehicles | Not yet played over two machines; sessions through Epic Online Services (EOS), Easy Anti-Cheat |
-| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="38%"> | Blender-modelled cast: 4 marines with real MPFB2 faces and 4 war-frame robots; field works props; generated PBR surface library on every terrain, rock, building and vehicle; world coat (dust, snow, wet); grass; per-world grade; new HUD, title screen and menus; generated sounds | Sculpted vehicle and environment models; facial animation; scanned textures; music |
+| Art and audio | <img src="docs/media/progress/art.svg" width="260" alt="38%"> | Blender-modelled cast: 4 marines with real MPFB2 faces and 4 war-frame robots, TRELLIS-generated kit, procedural idle life; 2.4 km open worlds with neon CINDER sites and a sci-fi skyline; field works props; generated PBR surface library on every terrain, rock, building and vehicle; world coat (dust, snow, wet); grass; per-world grade; new HUD, title screen and menus; generated sounds | Sculpted vehicle and environment models; facial animation; scanned textures; music |
 | Campaign and story | <img src="docs/media/progress/campaign.svg" width="260" alt="32%"> | Story bible, mission intros, radio chatter, Acts I and II settings, all three Act IV cure worlds | Cinematics, Acts III and IV, the Static virus arc |
 
 ## Roadmap
@@ -1076,7 +1108,7 @@ in `Scripts/`, design notes in `docs/`.
 
 All the characters, places, factions, story, maps, sounds and code are original to this project. The worlds and
 vehicles are built in code and Python from engine primitives. Characters are modelled in Blender on the UE5 template
-skeleton that ships with the engine; the marines' heads are made with MPFB2 (MakeHuman for Blender, CC0 assets). The design references (Halo, Helldivers, Star Wars Outlaws, Red Dead Redemption 2 and others) are
+skeleton that ships with the engine; the marines' heads are made with MPFB2 (MakeHuman for Blender, CC0 assets), and some kit is generated with Microsoft TRELLIS (MIT licence) on a local GPU. The design references (Halo, Helldivers, Star Wars Outlaws, Red Dead Redemption 2 and others) are
 studied for principles only; nothing is copied from them.
 
 Open-source projects studied for technique, with no code taken: Red Blob Games' mapgen4 and Azgaar's Fantasy Map

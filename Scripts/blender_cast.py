@@ -39,6 +39,7 @@ def V(t):
 class Kit:
     def __init__(self):
         self.parts = []     # (object, slot)
+        self.textures = {}  # slot -> texture file written next to the character (TRELLIS models)
         self.fwd = Vector((0, 1, 0))
         self.up = Vector((0, 0, 1))
         self.right = (V(BONES["upperarm_r"]) - V(BONES["upperarm_l"])).normalized()
@@ -128,6 +129,62 @@ class Kit:
         ws = ob.modifiers.new("smooth", "WEIGHTED_NORMAL") if shape in ("box", "slab", "plate", "wedge", "cyl") else None
         for p in me.polygons:
             p.use_smooth = True
+        self.parts.append((ob, slot))
+        return ob
+
+    def glb(self, path, slot, centre, size, yaw=180.0, lift=0.0):
+        """A TRELLIS-generated model (v0.46): imported from its GLB, fitted into a box of size (X fwd, Y side, Z up) cm
+        at centre, turned to face forward. It keeps its own UVs, and its baked colour texture goes out with it."""
+        if not os.path.exists(path):
+            print("CASTB missing", path)
+            return None
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=path)
+        new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+        for o in bpy.data.objects:
+            if o not in before and o.type != "MESH":
+                bpy.data.objects.remove(o, do_unlink=True)
+        if not new:
+            return None
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in new:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = new[0]
+        if len(new) > 1:
+            bpy.ops.object.join()
+        ob = bpy.context.view_layer.objects.active
+        ob.parent = None
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        me = ob.data
+        lo = Vector((min(v.co[i] for v in me.vertices) for i in range(3)))
+        hi = Vector((max(v.co[i] for v in me.vertices) for i in range(3)))
+        mid, ext = (lo + hi) / 2, hi - lo
+        rz = Matrix.Rotation(math.radians(yaw), 3, "Z")
+        # After the turn, Blender's -Y (the glTF front) points along the cast's forward (+Y).
+        frame = self.frame()
+        c = V(centre) if not isinstance(centre, Vector) else centre
+        for v in me.vertices:
+            q = rz @ (v.co - mid)
+            e = rz @ ext
+            ex, ey, ez = abs(e.x), abs(e.y), abs(e.z)
+            # Kit frame: X forward (here Blender Y), Y side (Blender X), Z up.
+            local = Vector((q.y / ey * size[0], -q.x / ex * size[1], q.z / ez * size[2] + lift))
+            v.co = frame @ local + c
+        ob["uvmode"] = "mesh"
+        img = None
+        for m in me.materials:
+            if m and m.use_nodes:
+                for n in m.node_tree.nodes:
+                    if n.type == "TEX_IMAGE" and n.image and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links):
+                        img = n.image
+        if img is not None:
+            tex = os.path.splitext(os.path.basename(path))[0] + ".png"
+            img.filepath_raw = os.path.join(OUT, tex)
+            img.file_format = "PNG"
+            img.save()
+            self.textures[slot] = tex
+        for poly in me.polygons:
+            poly.use_smooth = True
         self.parts.append((ob, slot))
         return ob
 
@@ -251,6 +308,7 @@ def mpfb_head(k, slot_skin, slot_eyes, macros):
 
 # Marine slots (must match build_characters.py MARINE_SLOTS order).
 U, KC, P, L, C, BK, LE, RD, WH, ST, SK, EY = range(12)
+VEST = 12       # the TRELLIS plate carrier's own textured slot (v0.46)
 PEOPLE = {
     "rifleman": dict(gender=1.0 * 0, african=0.1, asian=0.1, caucasian=0.8, age=0.45, muscle=0.7, weight=0.5),
     "medic": dict(gender=1.0, african=0.2, asian=0.5, caucasian=0.3, age=0.4, muscle=0.5, weight=0.5),
@@ -279,6 +337,11 @@ def marine(k, role):
     k.piece("slab", top + R * 3.6 + F * 11.7 - Up * 5.4, (0.3, 4.0, 0.3), C)
     # Plate carrier: curved plates in a camo cover, MOLLE webbing, cummerbund, padded shoulder straps with buckles.
     core = chest.lerp(belly, 0.35)
+    if role in ("rifleman", "gunner") and k.glb(TRELLIS + "/vest_marine.glb", VEST, core + Up * 4 + F * 1.5, (36, 42, 50)):
+        tvest = True       # v0.46: the TRELLIS coyote plate carrier, pouches and all
+    else:
+        tvest = False
+    vest_parts = len(k.parts)
     k.piece("plate", core + F * 11.5, (9, 33, 33), KC)
     k.piece("plate", core - F * 11.5, (9, 32, 32), KC, x_axis=-F)
     k.molle(core + F * 16.3 + Up * 9.5, F, 26, 2, KC)
@@ -298,6 +361,10 @@ def marine(k, role):
     k.piece("pouch", belly - R * 18 - F * 3 + Up * 4, (7, 6, 15), KC)
     k.rod(belly - R * 18 - F * 4 + Up * 12, belly - R * 19 - F * 6 + Up * 30, 0.8, P)
     k.piece("box", chest - F * 17 - R * 8 + Up * 6, (3, 3, 2), C)
+    if tvest:
+        for ob, _ in k.parts[vest_parts:]:      # the modelled carrier gives way to the generated one
+            bpy.data.objects.remove(ob, do_unlink=True)
+        del k.parts[vest_parts:]
     pack = belly + Up * 9 - F * 24
     if role == "medic":
         k.piece("pouch", pack, (15, 27, 32), KC)
@@ -344,16 +411,21 @@ def marine(k, role):
 
 
 EN, AR, FR, CH, GR, HZ, GA = range(7)
+HELM = 7        # the TRELLIS helmet's own textured slot
+TRELLIS = "C:/Users/Public/dvtest/trellis"
 
 
 def frame_model(k, model):
     F, R, Up = k.fwd, k.right, k.up
     head, chest, belly, pelvis = k.B("head"), k.B("spine_05"), k.B("spine_03"), k.B("pelvis")
     top = head + Up * 6
-    k.piece("helm", top + Up * 0.5 - F * 0.5, (21, 18, 23), AR, subsurf=2)
-    k.piece("visor", top + F * 8 - Up * 1, (4, 15, 9), FR)
+    if model in ("trooper", "breacher") and k.glb(TRELLIS + "/helmet_robot.glb", HELM, top + Up * 0.5 - F * 0.5, (25, 22, 27)):
+        model = model + "_t"     # v0.46: the TRELLIS graphite helmet with its red visor; no modelled face over it
+    else:
+        k.piece("helm", top + Up * 0.5 - F * 0.5, (21, 18, 23), AR, subsurf=2)
+        k.piece("visor", top + F * 8 - Up * 1, (4, 15, 9), FR)
     k.piece("slab", top + Up * 11.5 - F * 1, (14, 2, 2), HZ)
-    for s in (-1, 1):
+    for s in (-1, 1) if not model.endswith("_t") else ():
         k.piece("cyl", top + R * (9.6 * s) - Up * 1, (6, 6, 3), FR, x_axis=F, z_hint=R * s)     # audio pickups
         k.piece("slab", top + R * (8.5 * s) + Up * 4 + F * 3, (8, 0.8, 1.2), HZ)
     if model == "hunter":
@@ -438,6 +510,7 @@ def export(k, name):
         nmat = mw.to_3x3().inverted().transposed()
         corner_n = me.corner_normals if hasattr(me, "corner_normals") else None
         buf = slots.setdefault(slot, {"p": [], "n": [], "uv": [], "t": []})
+        uvl = me.uv_layers.active.data if (ob.get("uvmode") == "mesh" and me.uv_layers.active) else None
         for tri in me.loop_triangles:
             base = len(buf["p"]) // 3
             corners = list(zip(tri.vertices, tri.loops))
@@ -447,12 +520,14 @@ def export(k, name):
                 n = (nmat @ (corner_n[li].vector if corner_n is not None else me.loops[li].normal)).normalized()
                 ax = max(range(3), key=lambda a: abs(n[a]))
                 u, v = ((p.y, p.z), (p.x, p.z), (p.x, p.y))[ax]
+                if uvl is not None:
+                    u, v = uvl[li].uv[0], 1.0 - uvl[li].uv[1]       # UE's V runs down the texture
                 buf["p"] += [p.x, p.y, p.z]
                 buf["n"] += [n.x, n.y, n.z]
                 buf["uv"] += [u, v]
             buf["t"] += [base, base + 1, base + 2]
         ev.to_mesh_clear()
-    header = {"slots": {}}
+    header = {"slots": {}, "textures": {str(k2): v2 for k2, v2 in k.textures.items()}}
     with open(os.path.join(OUT, name + ".bin"), "wb") as f:
         for slot, b in sorted(slots.items()):
             entry = {}

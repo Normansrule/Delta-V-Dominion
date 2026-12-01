@@ -48,6 +48,7 @@ private:
 	void DrawMemorial();
 	void DrawCallIns(const class ADVGameState* GS);
 	void DrawHeavies();
+	void DrawFrontier();
 	void DrawCasualties(const class ADVSoldierCharacter* Viewer);
 	void DrawDowned(const class ADVSoldierCharacter* Soldier);
 	void DrawThrusters(const class ADVSoldierCharacter* Soldier);

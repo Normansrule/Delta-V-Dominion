@@ -64,6 +64,13 @@ ADVTownsfolk::ADVTownsfolk()
 		GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -92.f), FRotator(0.f, -90.f, 0.f));
 	}
 	AltBody = Quinn.Object;
+	{
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> U0(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Rifleman.SKM_DV_Marine_Rifleman"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> U1(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Medic.SKM_DV_Marine_Medic"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> U2(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Radio.SKM_DV_Marine_Radio"));
+		static ConstructorHelpers::FObjectFinder<USkeletalMesh> U3(TEXT("/Game/Characters/Cast/SKM_DV_Marine_Gunner.SKM_DV_Marine_Gunner"));
+		Uniforms = { U0.Object, U1.Object, U2.Object, U3.Object };
+	}
 	if (Unarmed.Succeeded())
 	{
 		GetMesh()->SetAnimInstanceClass(Unarmed.Class);
@@ -78,6 +85,14 @@ void ADVTownsfolk::BeginPlay()
 	Seed = GetTypeHash(GetName());
 	FRandomStream Rng(Seed);
 	SetActorScale3D(FVector(Trade == 4 ? 0.62f : Rng.FRandRange(0.94f, 1.05f)));	// trade 4: a colony kid
+	if (Uniforms.IsValidIndex(Uniform) && Uniforms[Uniform])
+	{
+		// Accord crew: a finished marine from the cast, helmet, face and kit, with no civilian clothes over it.
+		GetMesh()->SetSkeletalMeshAsset(Uniforms[Uniform]);
+		GetCharacterMovement()->MaxWalkSpeed = Rng.FRandRange(120.f, 150.f);
+		NextWander = GetWorld()->GetTimeSeconds() + Rng.FRandRange(0.5f, 5.f);
+		return;
+	}
 	if (AltBody && Rng.FRand() < 0.45f)
 	{
 		GetMesh()->SetSkeletalMeshAsset(AltBody);

@@ -97,6 +97,8 @@ public:
 	UFUNCTION(Server, Reliable) void ServerSwapWeapon();
 	/** Server: swap the carried weapon's profile (armoury), with a full magazine and reserve. */
 	void EquipWeaponData(UDVWeaponData* Data);
+	/** Dev/captures: wear cast model Index (0-3) of this soldier's side now. */
+	void DevWearCast(int32 Index);
 	UFUNCTION(BlueprintPure, Category = "Soldier") bool IsAiming() const { return bIsAiming; }
 	UFUNCTION(BlueprintPure, Category = "Soldier") bool IsDead() const { return bIsDead; }
 	/** Down, not dead: bleeding out until a squadmate revives them (Accord soldiers only). */

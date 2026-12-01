@@ -28,6 +28,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town") FString CustomLine;
 	/** Lying on a bed (medbay patients): no walking, no turning to face visitors. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town") bool bLyingDown = false;
+	/** v0.46: Accord crew at a forward camp wear a marine's uniform from the cast (0 rifleman, 1 medic, 2 radio,
+	 *  3 gunner) instead of civilian clothes. -1: a civilian. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town") int32 Uniform = -1;
 
 	static constexpr float TalkRange = 260.f;
 
@@ -45,6 +48,7 @@ public:
 protected:
 	void Wander();
 	UPROPERTY() TObjectPtr<USkeletalMesh> AltBody;
+	UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> Uniforms;
 	/** Clothes and kit (v0.43): built on the body at BeginPlay from the gear library. */
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Clothes;
 	FVector Home = FVector::ZeroVector;

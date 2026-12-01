@@ -66,6 +66,8 @@ public:
 	void BeginDescent(APlayerController* PC);
 	void OnDescentLanded(APlayerController* PC, class ADVGunship* Raven);
 	/** A point of interest was taken (intel recovered, survivor out, cache opened, wreck stripped). */
+	/** v0.46: an open-world frontier site's garrison is down. */
+	void OnFrontierSecured(class ADVFrontierSite* Site);
 	void OnPointTaken(class ADVPointOfInterest* Point, class ADVSoldierCharacter* By);
 
 	/** Ironstride: a power coupling blew (Count of 3), and the walker hit the ground. */

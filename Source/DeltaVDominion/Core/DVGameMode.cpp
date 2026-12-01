@@ -18,6 +18,7 @@
 #include "Core/DVDeparture.h"
 #include "Core/DVDescent.h"
 #include "Core/DVPointOfInterest.h"
+#include "Core/DVFrontierSite.h"
 #include "Core/DVWorldGen.h"
 #include "Vehicles/DVWalker.h"
 #include "Core/DVPressureManifold.h"
@@ -74,7 +75,8 @@ void ADVGameMode::StartPlay()
 		int32 Hostiles = 0;
 		for (TActorIterator<ADVSoldierCharacter> It(GetWorld()); It; ++It)
 		{
-			Hostiles += It->TeamId != PlayerTeamId ? 1 : 0;
+			// Frontier garrisons (v0.46) belong to their open-world sites, not to the operation's clear.
+			Hostiles += It->TeamId != PlayerTeamId && !It->ActorHasTag(TEXT("DV_Frontier")) ? 1 : 0;
 		}
 		GS->EnemiesTotal = Hostiles;
 		GS->EnemiesRemaining = Hostiles;
@@ -1358,7 +1360,11 @@ void ADVGameMode::NotifySoldierKilled(ADVSoldierCharacter* Victim, ADVSoldierCha
 		{
 			Radio(TEXT("Gny. Sgt. Halloran"), FString::Printf(TEXT("We lost %s! Keep moving, Delta!"), *Victim->GetSoldierName()));
 		}
-		if (!bFriendlyLoss)
+		if (!bFriendlyLoss && Victim->ActorHasTag(TEXT("DV_Frontier")))
+		{
+			++HostileKills;	// a frontier site's garrison: the site counts it (ADVFrontierSite), the operation doesn't
+		}
+		else if (!bFriendlyLoss)
 		{
 			++HostileKills;
 			if (HostileKills == 1)
@@ -2005,6 +2011,31 @@ void ADVGameMode::SetupChallenges()
 	if (GS->bRestrained)
 	{
 		Add(TEXT("Clean"), TEXT("Hurt no civilians"), 120, 150);
+	}
+}
+
+void ADVGameMode::OnFrontierSecured(ADVFrontierSite* Site)
+{
+	ADVGameState* GS = GetDVGameState();
+	if (!GS || !Site || bMissionEnded)
+	{
+		return;
+	}
+	GS->MulticastRequisition(Site->Requisition, FString::Printf(TEXT("%s secured"), *Site->SiteName));
+	Radio(TEXT("Gny. Sgt. Halloran"), FString::Printf(TEXT("%s is ours. Good hunting, Delta."), *Site->SiteName));
+	if (!Site->SecuredLine.IsEmpty())
+	{
+		Radio(TEXT("Dr. Liang Morrow"), Site->SecuredLine, 4.f);
+	}
+	int32 Left = 0;
+	for (TActorIterator<ADVFrontierSite> It(GetWorld()); It; ++It)
+	{
+		Left += It->IsSecured() ? 0 : 1;
+	}
+	if (Left == 0)
+	{
+		GS->MulticastRequisition(100, TEXT("Frontier cleared"));
+		Radio(TEXT("Capt. Vance (Kestrel)"), TEXT("That's every CINDER site in the frontier dark. This world's breathing easier, Delta."), 9.f);
 	}
 }
 

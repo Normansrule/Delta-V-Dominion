@@ -724,7 +724,8 @@ void ADVPlayerController::DVViewTag(const FString& Tag, float Distance, float He
 	{
 		if (It->ActorHasTag(FName(*Tag)))
 		{
-			Box += It->GetComponentsBoundingBox();
+			const FBox Own = It->GetComponentsBoundingBox();
+			Box += Own.IsValid ? Own : FBox(It->GetActorLocation() - FVector(200.f), It->GetActorLocation() + FVector(200.f));	// markers have no shape
 		}
 	}
 	if (!Box.IsValid)
@@ -740,6 +741,17 @@ void ADVPlayerController::DVViewTag(const FString& Tag, float Distance, float He
 	{
 		Cam->GetCameraComponent()->SetFieldOfView(55.f);
 		SetViewTarget(Cam);
+	}
+}
+
+void ADVPlayerController::DVWearCast(int32 Team, int32 Index)
+{
+	for (TActorIterator<ADVSoldierCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->TeamId == Team)
+		{
+			It->DevWearCast(Index);
+		}
 	}
 }
 

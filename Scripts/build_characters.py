@@ -202,6 +202,7 @@ MARINE_SLOTS = [
     ("Steel", dict(Color=(0.09, 0.1, 0.06), Fabric=0, Metal=0, Wear=0.8, UVScale=0.05, Roughness=0.55)),
     ("Skin", dict(Color=(0.42, 0.28, 0.21), Fabric=0, Metal=0, Wear=0, UVScale=0.05, Roughness=0.48)),
     ("Eyes", dict(Color=(0.06, 0.04, 0.03), Fabric=0, Metal=0, Wear=0, UVScale=0.05, Roughness=0.08)),
+    ("Vest", dict(Roughness=0.75, Metallic=0.0)),     # v0.46: the TRELLIS plate carrier, textured (see TEXTURED)
 ]
 # Skin tones per marine (the MPFB heads are different people; the material follows them).
 SKIN = {"rifleman": (0.46, 0.3, 0.22), "medic": (0.42, 0.29, 0.2), "radio": (0.16, 0.09, 0.06), "gunner": (0.44, 0.29, 0.21)}
@@ -213,6 +214,7 @@ FRAME_SLOTS = [
     ("GlowRed", dict(Color=(1.0, 0.06, 0.02), Emissive=(30.0, 1.8, 0.6), Wear=0, UVScale=0.05, Roughness=0.3)),
     ("Hazard", dict(Color=(0.85, 0.28, 0.03), Fabric=0, Wear=0.85, UVScale=0.05, Roughness=0.5)),
     ("GlowAmber", dict(Color=(1.0, 0.45, 0.05), Emissive=(18.0, 8.0, 0.9), Wear=0, UVScale=0.05, Roughness=0.3)),
+    ("Helm", dict(Roughness=0.4, Metallic=0.6)),      # v0.46: the TRELLIS robot helmet, textured
 ]
 
 
@@ -373,6 +375,74 @@ def material_instance(name, params):
 
 
 BLENDER_OUT = "C:/Users/Public/dvtest/blender/cast"
+TEX_MAT = "/Game/Characters/Gear/M_DVTextured"
+
+
+def textured_master():
+    """A plain PBR master for generated models (v0.46): their baked colour map times a tint, with roughness and
+    metal as parameters, and a little emissive from the bright red/cyan in the map so visors glow."""
+    if lib.does_asset_exist(TEX_MAT):
+        return lib.load_asset(TEX_MAT)
+    m = tools.create_asset("M_DVTextured", "/Game/Characters/Gear", unreal.Material, unreal.MaterialFactoryNew())
+    t = mel.create_material_expression(m, unreal.MaterialExpressionTextureSampleParameter2D, -600, 0)
+    t.set_editor_property("parameter_name", "Albedo")
+    tint = mel.create_material_expression(m, unreal.MaterialExpressionVectorParameter, -600, 250)
+    tint.set_editor_property("parameter_name", "Tint")
+    tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
+    mult = mel.create_material_expression(m, unreal.MaterialExpressionMultiply, -300, 0)
+    mel.connect_material_expressions(t, "RGB", mult, "A")
+    mel.connect_material_expressions(tint, "", mult, "B")
+    mel.connect_material_property(mult, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    for name, val, prop, y in (("Roughness", 0.6, unreal.MaterialProperty.MP_ROUGHNESS, 400), ("Metallic", 0.0, unreal.MaterialProperty.MP_METALLIC, 500)):
+        sp = mel.create_material_expression(m, unreal.MaterialExpressionScalarParameter, -300, y)
+        sp.set_editor_property("parameter_name", name)
+        sp.set_editor_property("default_value", val)
+        mel.connect_material_property(sp, "", prop)
+    # Glow where the map is a saturated red: the visor slit.
+    mask = mel.create_material_expression(m, unreal.MaterialExpressionCustom, -300, 650)
+    mask.set_editor_property("code", "float s = c.r - max(c.g, c.b); return c * saturate((s - 0.25) * 4.0) * Glow;")
+    mask.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    ci = unreal.CustomInput()
+    ci.set_editor_property("input_name", "c")
+    gi = unreal.CustomInput()
+    gi.set_editor_property("input_name", "Glow")
+    mask.set_editor_property("inputs", [ci, gi])
+    glow = mel.create_material_expression(m, unreal.MaterialExpressionScalarParameter, -600, 700)
+    glow.set_editor_property("parameter_name", "Glow")
+    glow.set_editor_property("default_value", 0.0)
+    mel.connect_material_expressions(t, "RGB", mask, "c")
+    mel.connect_material_expressions(glow, "", mask, "Glow")
+    mel.connect_material_property(mask, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    m.set_editor_property("used_with_skeletal_mesh", True)
+    mel.recompile_material(m)
+    lib.save_loaded_asset(m)
+    return m
+
+
+def textured_instance(tex_file, params):
+    """Import a generated model's colour map and make its material."""
+    import os
+    stem = os.path.splitext(os.path.basename(tex_file))[0]
+    folder = CAST + "/Textures"
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", os.path.join(BLENDER_OUT, tex_file))
+    task.set_editor_property("destination_path", folder)
+    task.set_editor_property("destination_name", "T_" + stem)
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("save", True)
+    tools.import_asset_tasks([task])
+    tex = lib.load_asset(folder + "/T_" + stem)
+    path = CAST + "/MI_DV_Tex_" + stem
+    mi = lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset("MI_DV_Tex_" + stem, CAST, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mi.set_editor_property("parent", textured_master())
+    if tex:
+        mel.set_material_instance_texture_parameter_value(mi, "Albedo", tex)
+    for k, v in params.items():
+        mel.set_material_instance_scalar_parameter_value(mi, k, float(v))
+    mel.set_material_instance_scalar_parameter_value(mi, "Glow", 25.0 if "helmet" in stem else 0.0)
+    lib.save_loaded_asset(mi)
+    return mi
 
 
 def load_blender(b, name):
@@ -423,9 +493,12 @@ def build_character(name, slots, dress, variant):
     set_slot(body, 0)
     import json, os
     face = False
+    textures = {}
     jp = os.path.join(BLENDER_OUT, name + ".json")
     if os.path.exists(jp):
-        face = "10" in json.load(open(jp))["slots"]
+        hdr = json.load(open(jp))
+        face = "10" in hdr["slots"] and slots is MARINE_SLOTS
+        textures = hdr.get("textures", {})
     if face:
         # A real head goes on: the mannequin's own is cut away just above the collar line.
         neck = gs.GeometryScript_BoneWeights.get_bone_info(source, "neck_02")[2].get_editor_property("world_transform").translation
@@ -447,7 +520,12 @@ def build_character(name, slots, dress, variant):
             # Each marine's own skin tone.
             params = dict(params, Color=SKIN.get(variant, params["Color"]))
             slot = "Skin_" + variant
-        mats[unreal.Name("%02d_%s" % (i, slot))] = material_instance(slot, params)
+        if str(i) in textures:
+            mats[unreal.Name("%02d_%s" % (i, slot))] = textured_instance(textures[str(i)], params)
+        elif slot in ("Vest", "Helm"):
+            mats[unreal.Name("%02d_%s" % (i, slot))] = material_instance("Polymer", MARINE_SLOTS[2][1])     # unused here
+        else:
+            mats[unreal.Name("%02d_%s" % (i, slot))] = material_instance(slot, params)
     path = CAST + "/" + name
     if lib.does_asset_exist(path):
         lib.delete_asset(path)

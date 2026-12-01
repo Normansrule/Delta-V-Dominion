@@ -209,6 +209,16 @@ int32 ADVSoldierCharacter::CastVariant() const
 	return int32(GetTypeHash(SoldierName.IsEmpty() ? GetName() : SoldierName) % 4u);
 }
 
+void ADVSoldierCharacter::DevWearCast(int32 Index)
+{
+	const TArray<TObjectPtr<USkeletalMesh>>& Set = TeamId == 1 ? CastMarines : CastFrames;
+	if (Set.IsValidIndex(Index) && Set[Index])
+	{
+		GetMesh()->SetSkeletalMeshAsset(Set[Index]);
+		SetCastOptics(!bIsDead);
+	}
+}
+
 USkeletalMesh* ADVSoldierCharacter::CastMesh() const
 {
 	if (TeamId == 1)

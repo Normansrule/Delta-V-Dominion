@@ -189,6 +189,15 @@ MAP_PATH = B["map"]
 ENV = B["env"]
 
 
+SPECIAL = ("harbour", "town", "walker", "brass", "vale", "verge", "ocean")
+FRONTIER_R = 112000.0     # v0.46: open worlds run 1.1 km out from the compound to a far ring of mountains
+
+
+def frontier():
+    """Open-world maps (v0.46): every world without a bespoke layout (towns, harbours, the Verge, the ocean)."""
+    return not any(e in B["extras"] for e in SPECIAL)
+
+
 def use_biome(name):
     global B, MAP_PATH, ENV
     B = BIOMES[name]
@@ -276,6 +285,18 @@ def terrain_height(x, y):
     mesa = ridged(x / 9000.0, y / 9000.0, 4, 11 + sd)
     mountains = rim * (B["rim"] + B["mesa"] * mesa) + rim * (fbm(x / 1500.0, y / 1500.0, 5, 5 + sd) - 0.5) * 600.0
     h = ground + mountains
+    if frontier():
+        r = math.sqrt(x * x + y * y)
+        # The arena's ring of mesas drops to low berms with gaps, so the fight can spill out into open country.
+        h = ground + mountains * (0.12 + 0.2 * smoothstep(0.55, 0.8, ridged(x / 5000.0, y / 5000.0, 3, 17 + sd)))
+        open_land = smoothstep(9000.0, 22000.0, r)
+        h += open_land * ((fbm(x / 16000.0, y / 16000.0, 4, 41 + sd) - 0.5) * 2600.0
+                          + ridged(x / 26000.0, y / 26000.0, 3, 43 + sd) * 900.0
+                          + (fbm(x / 3000.0, y / 3000.0, 3, 47 + sd) - 0.5) * B["dunes"] * 1.5)
+        far = smoothstep(FRONTIER_R * 0.78, FRONTIER_R, r)
+        h += far * (B["rim"] * 3.0 + B["mesa"] * 2.2 * ridged(x / 14000.0, y / 14000.0, 4, 53 + sd)
+                    + (fbm(x / 2500.0, y / 2500.0, 4, 59 + sd) - 0.5) * 900.0)
+        return h
     if "harbour" in B["extras"]:
         # A deep strait runs north to south through the arena: the harbour, open to the sea at both ends.
         h -= 780.0 * (1.0 - smoothstep(850.0, 1250.0, abs(x)))
@@ -1116,11 +1137,14 @@ def recompute(dm):
 
 
 def make_terrain():
-    path = ENV + "/Meshes/SM_TerrainV2"
+    name = "SM_TerrainV3" if frontier() else "SM_TerrainV2"
+    path = ENV + "/Meshes/" + name
     if lib.does_asset_exist(path) and not REBUILD:
         return lib.load_asset(path)
     dm = unreal.DynamicMesh()
     size, steps = 60000.0, 600     # a vertex every metre: Nanite keeps it cheap, and the micro relief needs it
+    if frontier():
+        size, steps = 2 * (FRONTIER_R + 8000.0), 1200     # 2.4 km of open country, a vertex every 2 m
     gs.GeometryScript_Primitives.append_rectangle_xy(dm, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(), size, size, steps, steps)
     _, positions, _ = gs.GeometryScript_MeshQueries.get_all_vertex_positions(dm, False)
     pts = list(gs.GeometryScript_List.convert_vector_list_to_array(positions))
@@ -1131,7 +1155,7 @@ def make_terrain():
     plane = unreal.Transform(scale=unreal.Vector(400.0, 400.0, 1.0))
     gs.GeometryScript_UVs.set_mesh_u_vs_from_planar_projection(dm, 0, plane, unreal.GeometryScriptMeshSelection())
     log("terrain verts %d" % len(pts))
-    return save_mesh(dm, "SM_TerrainV2")
+    return save_mesh(dm, name)
 
 
 def make_rock(index):
@@ -1208,7 +1232,7 @@ def block(label, centre, size, material, yaw=0.0, folder="Compound"):
     origin, extent = a.get_actor_bounds(False)
     loc = a.get_actor_location()
     a.set_actor_location(unreal.Vector(centre[0] + loc.x - origin.x, centre[1] + loc.y - origin.y, centre[2] + loc.z - origin.z), False, False)
-    if size[0] >= 350 and size[1] >= 350 and size[2] >= 250 and folder not in ("Horizon", "Landmark", "Sky", "Greebles") and "Glow" not in material.get_name()             and size[2] < 6000:
+    if size[0] >= 350 and size[1] >= 350 and size[2] >= 250 and folder not in ("Horizon", "Landmark", "Sky", "Greebles") and (folder != "Frontier" or "_Module" in label) and "Glow" not in material.get_name()             and size[2] < 6000:
         greebles(label, centre, size, yaw)
     return a
 
@@ -2932,7 +2956,9 @@ def build():
     place(terrain, "MoonTerrain", (0, 0, 0), material=terrain_mat, folder="Terrain")
     if "harbour" not in B["extras"] and not verge and "ocean" not in B["extras"]:
         # Plains out to the horizon around the 600 m terrain tile, so the land doesn't end when a Raven climbs.
-        edge, far, top = 29500.0, 1500000.0, 400.0
+        edge, far, top = (FRONTIER_R + 7500.0) if frontier() else 29500.0, 1500000.0, 400.0
+        if frontier():
+            top = ground(FRONTIER_R + 7900.0, 0) - 300.0     # the plains meet the foot of the far range
         for name, cx, cy, sx, sy in (("N", 0, (edge + far) / 2, 2 * far, far - edge), ("S", 0, -(edge + far) / 2, 2 * far, far - edge),
                                      ("E", (edge + far) / 2, 0, far - edge, 2 * edge), ("W", -(edge + far) / 2, 0, far - edge, 2 * edge)):
             # A plain cube: the chamfered block's bevel would grow kilometres wide at this scale.
@@ -3231,6 +3257,9 @@ def build():
         w.set_editor_property("fog_scale", scale)
         w.set_editor_property("front_color", unreal.LinearColor(tint[0], tint[1], tint[2], 1.0))
     build_scatter(rocks, rock_mat)
+    if frontier():
+        build_frontier(mats, rocks, rock_mat)
+    build_skyline(mats)
     if brass:
         build_brasshaven(mats)
     if vale:
@@ -3247,6 +3276,268 @@ def build():
         raise RuntimeError("Could not save " + MAP_PATH)
     unreal.SystemLibrary.execute_console_command(unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world(), "RebuildNavigation")
     log("OK actors=%d" % len(actors.get_all_level_actors()))
+
+
+# --------------------------------------------------------------------------------------------
+# The frontier (v0.46): open country around the operation, CINDER sites to take, a sci-fi skyline
+# --------------------------------------------------------------------------------------------
+
+_NEON = {}
+SITE_NAMES = ["Kappa", "Sigma", "Vesper", "Halcyon", "Orrin", "Tessaract", "Lumen", "Cobalt", "Nyx", "Argent"]
+SITE_LINES = {
+    "spire": "The relay's dark. CINDER's blind on this side of the valley.",
+    "forge": "Forge outpost's cold. That's one less frame off the line.",
+    "lander": "Black box recovered. Their supply route's on it.",
+    "obelisk": "Signal obelisk silenced. Whatever it was saying, it's stopped.",
+}
+
+
+def neon_mats():
+    if "neon" not in _NEON:
+        _NEON["neon"] = {
+            "pink": glow("MI_Neon_Pink", (1.0, 0.1, 0.6), 45.0),
+            "cyan": glow("MI_Neon_Cyan", (0.05, 0.9, 1.0), 45.0),
+            "violet": glow("MI_Neon_Violet", (0.55, 0.15, 1.0), 40.0),
+            "holo": glow("MI_Holo_V", (0.15, 0.8, 1.0), 2.0),
+            "holo_pink": glow("MI_HoloPink", (1.0, 0.2, 0.7), 2.2),
+            "black": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_Obsidian", (0.012, 0.012, 0.016), metallic=0.8, roughness=0.22),
+            "panel": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_SciPanel", (0.2, 0.21, 0.23), metallic=0.75, roughness=0.32),
+            "white": tinted("/Game/Building/Materials/MI_StdOpaque_Brushed", "MI_SciWhite", (0.62, 0.63, 0.65), metallic=0.3, roughness=0.35),
+        }
+    return _NEON["neon"]
+
+
+def site_light(label, loc, color, candelas, radius):
+    l = spawn(unreal.PointLight, label, loc, folder="Frontier")
+    pc = l.point_light_component
+    setp(pc, "intensity_units", unreal.LightUnits.CANDELAS)
+    setp(pc, "intensity", candelas)
+    setp(pc, "light_color", unreal.Color(r=int(color[0] * 255), g=int(color[1] * 255), b=int(color[2] * 255), a=255))
+    setp(pc, "attenuation_radius", radius)
+    setp(pc, "cast_shadows", False)
+    return l
+
+
+def site_spire(tag, x, y, mats, N):
+    """A CINDER relay spire: a hexagonal plinth, a 70 m tapering mast ringed with neon, a holo panel at its foot."""
+    gz = ground(x, y)
+    block(tag + "_Plinth", (x, y, gz + 60), (1800, 1800, 160), N["panel"], 30, folder="Frontier")
+    block(tag + "_Plinth2", (x, y, gz + 170), (1100, 1100, 90), N["black"], 0, folder="Frontier")
+    h, w, z = 0.0, 520.0, gz + 215
+    k = 0
+    while h < 7000:
+        seg = 900.0
+        block("%s_Mast%d" % (tag, k), (x, y, z + seg / 2), (w, w, seg), N["black"] if k % 2 else N["panel"], 45 * (k % 2), folder="Frontier")
+        block("%s_Ring%d" % (tag, k), (x, y, z + seg - 40), (w + 60, w + 60, 26), N["pink"] if k % 2 else N["cyan"], 45 * (k % 2), folder="Frontier")
+        z += seg
+        h += seg
+        w *= 0.82
+        k += 1
+    block(tag + "_Tip", (x, y, z + 300), (40, 40, 600), N["pink"], folder="Frontier")
+    site_light(tag + "_TipLight", (x, y, z + 650), (1.0, 0.15, 0.6), 4000.0, 6000.0)
+    site_light(tag + "_BaseLight", (x + 600, y, gz + 500), (0.1, 0.8, 1.0), 900.0, 2600.0)
+    block(tag + "_Holo", (x + 700, y - 300, gz + 420), (20, 560, 340), N["holo_pink"], 0, folder="Frontier")
+    for i in range(3):
+        a = math.radians(120 * i + 20)
+        px, py = x + math.cos(a) * 1500, y + math.sin(a) * 1500
+        block("%s_Pylon%d" % (tag, i), (px, py, ground(px, py) + 250), (140, 140, 500), N["panel"], 120 * i, folder="Frontier")
+        block("%s_PylonCap%d" % (tag, i), (px, py, ground(px, py) + 520), (160, 160, 30), N["cyan"], 120 * i, folder="Frontier")
+
+
+def site_forge(tag, x, y, mats, N):
+    """A CINDER forge outpost: prefab modules round a landing pad, neon trim, a frame on the line."""
+    gz = ground(x, y)
+    block(tag + "_Pad", (x, y, gz + 20), (1500, 1500, 50), mats["concrete_dark"], 0, folder="Frontier")
+    for i, (ox, oy) in enumerate([(-700, -700), (700, -700), (-700, 700), (700, 700)]):
+        block("%s_PadLight%d" % (tag, i), (x + ox, y + oy, gz + 50), (50, 50, 20), N["cyan"], folder="Frontier")
+    for i, (ox, oy, w, d, hh, yaw) in enumerate([(-1500, 900, 1200, 700, 600, 10), (1400, 1000, 900, 900, 800, -15), (1300, -1300, 1300, 600, 520, 30)]):
+        mx, my = x + ox, y + oy
+        mz = ground(mx, my)
+        block("%s_Module%d" % (tag, i), (mx, my, mz + hh / 2), (w, d, hh), N["white"] if i % 2 else N["panel"], yaw, folder="Frontier")
+        block("%s_ModuleTrim%d" % (tag, i), (mx, my, mz + hh - 40), (w + 16, d + 16, 14), N["pink"] if i % 2 else N["violet"], yaw, folder="Frontier")
+        block("%s_ModuleSign%d" % (tag, i), (mx, my, mz + hh + 160), (w * 0.6, 14, 180), N["holo"], yaw, folder="Frontier")
+        site_light("%s_ModuleLight%d" % (tag, i), (mx, my, mz + hh + 200), (1.0, 0.2, 0.7), 500.0, 1800.0)
+    container(tag + "_Crate", x - 300, y - 1400, 70, mats["navy"], mats)
+    floodlight(tag + "_Flood", x - 1200, y - 600, 30, mats)
+
+
+def site_lander(tag, x, y, mats, N):
+    """A crashed CINDER lander: a tilted wedge hull dug into a scorched furrow, fires still burning."""
+    gz = ground(x, y)
+    yaw = random.uniform(0, 360)
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    block(tag + "_Furrow", (x - c * 1400, y - s_ * 1400, gz - 30), (3200, 900, 120), mats["concrete_dark"], yaw, folder="Frontier")
+    hull = place(CHAMFER, tag + "_Hull", (x, y, gz + 260), rot(pitch=-14, yaw=yaw, roll=16), (2400 / CHAMFER_SIZE.x, 900 / CHAMFER_SIZE.y, 620 / CHAMFER_SIZE.z), N["panel"], "Frontier")
+    place(CHAMFER, tag + "_Spine", (x, y, gz + 600), rot(pitch=-14, yaw=yaw, roll=16), (1900 / CHAMFER_SIZE.x, 300 / CHAMFER_SIZE.y, 200 / CHAMFER_SIZE.z), N["black"], "Frontier")
+    for k, side in enumerate((-1, 1)):
+        wx, wy = x - s_ * side * 900, y + c * side * 900
+        place(CHAMFER, "%s_Wing%d" % (tag, k), (wx, wy, ground(wx, wy) + 120), rot(pitch=4, yaw=yaw + side * 25, roll=side * 18),
+              (1300 / CHAMFER_SIZE.x, 500 / CHAMFER_SIZE.y, 50 / CHAMFER_SIZE.z), N["black"], "Frontier")
+    block(tag + "_Engine", (x - c * 1150, y - s_ * 1150, gz + 280), (220, 520, 220), N["violet"], yaw, folder="Frontier")
+    for k in range(3):
+        fx, fy = x + random.uniform(-900, 900), y + random.uniform(-900, 900)
+        site_light("%s_Fire%d" % (tag, k), (fx, fy, ground(fx, fy) + 120), (1.0, 0.42, 0.1), 1400.0, 1500.0)
+        block("%s_Ember%d" % (tag, k), (fx, fy, ground(fx, fy) + 10), (160, 160, 20), mats["ember"] if "ember" in mats else N["pink"], random.uniform(0, 90), folder="Frontier")
+
+
+def site_obelisk(tag, x, y, mats, N):
+    """A CINDER signal obelisk: a 40 m black monolith with glowing seams, inside a ring of standing pylons."""
+    gz = ground(x, y)
+    block(tag + "_Mono", (x, y, gz + 2000), (700, 260, 4200), N["black"], 15, folder="Frontier")
+    for k, z in enumerate(range(400, 4000, 700)):
+        block("%s_Seam%d" % (tag, k), (x, y, gz + z), (712, 272, 18), N["cyan"], 15, folder="Frontier")
+    block(tag + "_SeamV", (x, y, gz + 2000), (720, 20, 4000), N["violet"], 15, folder="Frontier")
+    site_light(tag + "_Glow", (x, y - 600, gz + 900), (0.1, 0.85, 1.0), 2500.0, 4000.0)
+    for i in range(8):
+        a = math.radians(45 * i)
+        px, py = x + math.cos(a) * 1700, y + math.sin(a) * 1700
+        hh = random.uniform(500, 900)
+        block("%s_Stone%d" % (tag, i), (px, py, ground(px, py) + hh / 2 - 40), (180, 120, hh), N["black"], 45 * i + 90, folder="Frontier")
+        block("%s_StoneCap%d" % (tag, i), (px, py, ground(px, py) + hh - 30), (190, 130, 14), N["pink"], 45 * i + 90, folder="Frontier")
+
+
+SITES = [("spire", "Relay Spire", site_spire), ("forge", "Forge Outpost", site_forge),
+         ("lander", "Crashed Lander", site_lander), ("obelisk", "Signal Obelisk", site_obelisk)]
+
+
+def build_frontier(mats, rocks, rock_mat):
+    """Open country out to the far range: four CINDER sites, each a side mission with its own garrison and a neon
+    trail of path pylons back to the operation; rocks, outcrops and clutter all the way out."""
+    N = neon_mats()
+    soldier = unreal.load_class(None, "/Script/DeltaVDominion.DVSoldierCharacter")
+    site_cls = unreal.load_class(None, "/Script/DeltaVDominion.DVFrontierSite")
+    scatter_cls = unreal.load_class(None, "/Script/DeltaVDominion.DVScatter")
+    names = list(SITE_NAMES)
+    random.shuffle(names)
+    base = random.uniform(0, 90)
+    order = list(SITES)
+    random.shuffle(order)
+    for i, (kind, title, builder) in enumerate(order):
+        a = math.radians(base + 90 * i + random.uniform(-20, 20))
+        r = random.uniform(32000, 72000)
+        x, y = math.cos(a) * r, math.sin(a) * r
+        tag = "Site_%s" % kind
+        builder(tag, x, y, mats, N)
+        name = "%s %s" % (title, names[i])
+        gz = ground(x, y)
+        if site_cls:
+            site = spawn(site_cls, tag, (x, y, gz + 200), folder="Frontier")
+            site.set_editor_property("site_name", name)
+            site.set_editor_property("secured_line", SITE_LINES[kind])
+            site.set_editor_property("requisition", 60 + 20 * (i % 2))
+            site.tags = [unreal.Name("Frontier_" + kind)]     # "DVViewTag Frontier_spire" frames it for captures
+        # The garrison: four frames round the site, facing out.
+        for k in range(4):
+            ga = math.radians(90 * k + 45 + random.uniform(-20, 20))
+            gx, gy = x + math.cos(ga) * random.uniform(1300, 2400), y + math.sin(ga) * random.uniform(1300, 2400)
+            e = spawn(soldier, "%s_Garrison%d" % (tag, k), (gx, gy, ground(gx, gy) + 105), rot(yaw=math.degrees(ga)), "Enemies")
+            e.set_editor_property("team_id", 2)
+            e.tags = [unreal.Name("DV_Frontier")]
+        nav = spawn(unreal.NavMeshBoundsVolume, tag + "_Nav", (x, y, gz + 300), folder="Navigation")
+        ext = nav.get_actor_bounds(False)[1]
+        if ext.x > 1.0:
+            nav.set_actor_scale3d(unreal.Vector(4200.0 / ext.x, 4200.0 / ext.y, 1500.0 / ext.z))
+        # A trail of path pylons from the edge of the arena out to the site, neon caps every 60 m.
+        steps = int((r - 9000) / 6000)
+        for k in range(steps):
+            t = 9000 + k * 6000 + 3000
+            px, py = math.cos(a) * t + random.uniform(-250, 250), math.sin(a) * t + random.uniform(-250, 250)
+            pz = ground(px, py)
+            block("%s_Trail%02d" % (tag, k), (px, py, pz + 160), (60, 60, 320), N["panel"], math.degrees(a), folder="Frontier")
+            block("%s_TrailCap%02d" % (tag, k), (px, py, pz + 330), (70, 70, 24), N["cyan"] if kind in ("spire", "obelisk") else N["pink"], math.degrees(a), folder="Frontier")
+        if scatter_cls:
+            sc = spawn(scatter_cls, tag + "_Clutter", (x, y, 0), folder="Scatter")
+            sc.set_editor_property("mesh", rocks[1])
+            sc.set_editor_property("material", rock_mat)
+            sc.set_editor_property("count", 900)
+            sc.set_editor_property("extent", unreal.Vector2D(5000.0, 5000.0))
+            sc.set_editor_property("min_scale", 0.1)
+            sc.set_editor_property("max_scale", 0.6)
+            sc.set_editor_property("seed", B["seed"] * 10 + 50 + i)
+        log("frontier site %s at %d m" % (name, int(r / 100)))
+    # A vista over the frontier from above the arena ("DVShowcase 9").
+    vx, vy = -9000.0, -6000.0
+    cam = spawn(unreal.CameraActor, "ShowcaseCam_9", (vx, vy, ground(vx, vy) + 4200), folder="Cameras")
+    cam.set_actor_rotation(rot(pitch=-9, yaw=math.degrees(math.atan2(-vy, -vx)) + 15), False)
+    cam.tags = [unreal.Name("Showcase9")]
+    setp(cam.camera_component, "field_of_view", 70.0)
+    # Open country: big rocks and spires all the way to the far range.
+    for i in range(220):
+        a = random.uniform(0, 2 * math.pi)
+        r = random.uniform(14000, FRONTIER_R * 0.95)
+        x, y = math.cos(a) * r, math.sin(a) * r
+        s = random.uniform(2.0, 9.0) * (1.0 + r / FRONTIER_R)
+        place(random.choice(rocks), "Frontier_Rock_%03d" % i, (x, y, ground(x, y) - 30 * s),
+              rot(pitch=random.uniform(-10, 10), yaw=random.uniform(0, 360), roll=random.uniform(-10, 10)),
+              (s * random.uniform(0.7, 1.2), s * random.uniform(0.7, 1.2), s * random.uniform(0.8, 2.2)), rock_mat, "Frontier")
+    if scatter_cls:
+        sc = spawn(scatter_cls, "Scatter_FrontierStones", (0, 0, 0), folder="Scatter")
+        sc.set_editor_property("mesh", rocks[2])
+        sc.set_editor_property("material", rock_mat)
+        sc.set_editor_property("count", 6000)
+        sc.set_editor_property("extent", unreal.Vector2D(FRONTIER_R * 0.9, FRONTIER_R * 0.9))
+        sc.set_editor_property("min_scale", 0.3)
+        sc.set_editor_property("max_scale", 2.2)
+        sc.set_editor_property("clump", 0.85)
+        sc.set_editor_property("seed", B["seed"] * 10 + 90)
+        if look()["grass"]:
+            g = spawn(scatter_cls, "Scatter_FrontierGrass", (0, 0, 0), folder="Scatter")
+            g.set_editor_property("mesh", make_grass_mesh())
+            g.set_editor_property("material", make_grass_material())
+            g.set_editor_property("count", 60000)
+            g.set_editor_property("extent", unreal.Vector2D(60000.0, 60000.0))
+            g.set_editor_property("min_scale", 1.0)
+            g.set_editor_property("max_scale", 2.0)
+            g.set_editor_property("clump", 0.9)
+            g.set_editor_property("min_normal_z", 0.8)
+            g.set_editor_property("cast_shadow", False)
+            g.set_editor_property("seed", B["seed"] * 10 + 91)
+    # The forward camp at the landing zone: Accord crew to talk to before you head out.
+    folk = unreal.load_class(None, "/Script/DeltaVDominion.DVTownsfolk")
+    if folk:
+        crew = [("Cpl. Imani Okafor - Quartermaster", 0, "Frontier sites pay out in requisition. Clear one, I'll stock you better."),
+                ("Lt. Sora Velasquez - Raven Pilot", 2, "The Jackal's fuelled. It's a long walk to those spires, Commander."),
+                ("Doc Anselm Price - Field Medic", 1, "Those magenta markers? CINDER sites. Bring me back everybody, please."),
+                ("Sgt. Rook Abernathy - Recon", 3, "Follow the light trails out. CINDER lines them up like breadcrumbs.")]
+        for k, (who, uniform, line) in enumerate(crew):
+            cx, cy = -4700 + 260 * k, -700 - 180 * (k % 2)
+            f = spawn(folk, "Crew_%d" % k, (cx, cy, ground(cx, cy) + 100), rot(yaw=20 + 30 * k), "Characters")
+            f.set_editor_property("display_name", who)
+            f.set_editor_property("custom_line", line)
+            f.set_editor_property("uniform", uniform)
+            f.set_editor_property("wander_radius", 500.0)
+        block("Camp_Canopy", (-4300, -760, ground(-4300, -760) + 300), (1100, 600, 20), mats["olive"], 0, folder="Characters")
+        for k, (ox, oy) in enumerate([(-520, -280), (520, -280), (-520, 280), (520, 280)]):
+            block("Camp_Post%d" % k, (-4300 + ox, -760 + oy, ground(-4300 + ox, -760 + oy) + 150), (14, 14, 300), mats["gunmetal"], folder="Characters")
+        block("Camp_Table", (-4300, -760, ground(-4300, -760) + 80), (300, 120, 10), mats["gunmetal"], 0, folder="Characters")
+        block("Camp_HoloMap", (-4300, -760, ground(-4300, -760) + 150), (240, 100, 6), N["holo"], 0, folder="Characters")
+
+
+def build_skyline(mats):
+    """A sci-fi skyline on every world: a space tether climbing out of the far haze with lit rings on it, and the
+    dark arcologies of the colony on the horizon, banded in neon. No view ends without telling you where you are."""
+    if "verge" in B["extras"]:
+        return
+    N = neon_mats()
+    a = math.radians(random.uniform(20, 70))
+    tx, ty = math.cos(a) * 900000, math.sin(a) * 900000
+    tether = lib.load_asset("/Engine/BasicShapes/Cylinder")
+    t = place(tether, "Sky_Tether", (tx, ty, 2400000), rot(), (60.0, 60.0, 48000.0), N["black"], "Horizon")
+    t.static_mesh_component.set_collision_profile_name("NoCollision")
+    for k in range(14):
+        z = 40000 + k * k * 22000
+        r = place(tether, "Sky_TetherRing%02d" % k, (tx, ty, z), rot(), (160.0, 160.0, 4.0), N["cyan"] if k % 3 else N["pink"], "Horizon")
+        r.static_mesh_component.set_collision_profile_name("NoCollision")
+    base = place(tether, "Sky_TetherBase", (tx, ty, 30000), rot(), (900.0, 900.0, 900.0), N["panel"], "Horizon")
+    base.static_mesh_component.set_collision_profile_name("NoCollision")
+    for i in range(9):
+        ang = a + random.uniform(-0.5, 0.5)
+        d = random.uniform(480000, 820000)
+        x, y = math.cos(ang) * d, math.sin(ang) * d
+        w, h = random.uniform(9000, 22000), random.uniform(50000, 170000)
+        block("Sky_Arcology%d" % i, (x, y, h / 2 - 2000), (w, w * random.uniform(0.6, 1.0), h), N["black"], random.uniform(0, 90), folder="Horizon")
+        for k in range(int(h // 18000)):
+            block("Sky_ArcologyBand%d_%d" % (i, k), (x, y, 9000 + k * 18000), (w * 1.02, w * 1.02, 700), N["pink"] if (i + k) % 2 else N["cyan"], 0, folder="Horizon")
 
 
 def selected_biomes():

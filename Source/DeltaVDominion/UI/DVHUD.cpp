@@ -30,6 +30,7 @@
 #include "Core/DVHollyhock.h"
 #include "Core/DVNeonVerge.h"
 #include "Core/DVPointOfInterest.h"
+#include "Core/DVFrontierSite.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
@@ -70,6 +71,7 @@ namespace DVHudColors
 	const FLinearColor Plate(0.023f, 0.019f, 0.014f, 0.94f);	// a name plate
 	const FLinearColor Gold(1.f, 0.8f, 0.36f, 1.f);	// progression: XP, levels, standing
 	const FLinearColor Violet(0.85f, 0.62f, 1.f, 1.f);	// the barracks locker
+	const FLinearColor Neon(1.f, 0.3f, 0.78f, 1.f);	// CINDER frontier sites (v0.46)
 	const FLinearColor Warn = Accent;
 	const FLinearColor Track(1.f, 1.f, 1.f, 0.14f);
 
@@ -159,6 +161,7 @@ void ADVHUD::DrawGameHUD()
 			return;
 		}
 		DrawVehicle(OwningPawn);
+		DrawFrontier();
 		DrawCompass(OwningPawn);
 		DrawSquad(nullptr);
 		DrawObjective(GS);
@@ -188,6 +191,7 @@ void ADVHUD::DrawGameHUD()
 		DrawCrosshair(Soldier);
 		DrawHitMarker();
 		DrawDamageArcs();
+		DrawFrontier();
 		DrawCompass(Soldier);
 		DrawVitals(Soldier);
 		DrawThrusters(Soldier);
@@ -534,6 +538,45 @@ void ADVHUD::DrawSquad(const ADVSoldierCharacter* Soldier)
 			}
 		}
 		Y += S(52.f);
+	}
+}
+
+void ADVHUD::DrawFrontier()
+{
+	// Each frontier site still held: its name, distance and garrison floating over it, out to 2.5 km. Secured ones
+	// show a quiet green tag up close.
+	const APawn* Viewer = GetOwningPawn();
+	if (!Viewer)
+	{
+		return;
+	}
+	for (TActorIterator<ADVFrontierSite> It(GetWorld()); It; ++It)
+	{
+		const float M = FVector::Dist(Viewer->GetActorLocation(), It->GetActorLocation()) / 100.f;
+		if ((It->IsSecured() && M > 120.f) || M > 2500.f || M < 25.f)
+		{
+			continue;
+		}
+		const FVector P = Project(It->GetActorLocation() + FVector(0.f, 0.f, 1800.f));
+		if (P.Z <= 0.f)
+		{
+			continue;
+		}
+		const float A = FMath::Clamp(1.2f - M / 2500.f, 0.45f, 1.f);
+		if (It->IsSecured())
+		{
+			Text(FString::Printf(TEXT("%s  -  SECURED"), *It->SiteName.ToUpper()), P.X, P.Y, DVHudColors::A(DVHudColors::Health, A), DVUI::SmallFont(), DVType::Caption, true);
+			continue;
+		}
+		const float R = S(7.f);
+		const FLinearColor C = DVHudColors::A(DVHudColors::Neon, A);
+		DrawLine(P.X, P.Y - R, P.X + R, P.Y, C, 2.f);
+		DrawLine(P.X + R, P.Y, P.X, P.Y + R, C, 2.f);
+		DrawLine(P.X, P.Y + R, P.X - R, P.Y, C, 2.f);
+		DrawLine(P.X - R, P.Y, P.X, P.Y - R, C, 2.f);
+		Text(It->SiteName.ToUpper(), P.X, P.Y - S(30.f), C, DVUI::SmallFont(), DVType::Body, true);
+		Text(FString::Printf(TEXT("%dm  -  CINDER %d / %d"), FMath::RoundToInt(M), It->GetRemaining(), It->GetGarrison()), P.X, P.Y + S(12.f),
+			DVHudColors::A(DVHudColors::Text, A * 0.8f), DVUI::SmallFont(), DVType::Caption * 0.85f, true);
 	}
 }
 
@@ -1781,6 +1824,14 @@ void ADVHUD::DrawCompass(const APawn* Viewer)
 		else if (!FVector(GS->ObjectiveLocation).IsNearlyZero())
 		{
 			Marker(GS->ObjectiveLocation, DVHudColors::Accent, 7.f, true);
+		}
+	}
+	// Frontier sites (v0.46): a magenta diamond for each one still held by CINDER.
+	for (TActorIterator<ADVFrontierSite> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsSecured())
+		{
+			Marker(It->GetActorLocation(), DVHudColors::Neon, 5.5f, false);
 		}
 	}
 	const uint8 Team = Cast<ADVSoldierCharacter>(Viewer) ? Cast<ADVSoldierCharacter>(Viewer)->TeamId : 1;
