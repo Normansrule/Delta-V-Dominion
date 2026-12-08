@@ -31,7 +31,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Drone") float PatrolRadius = 1500.f;
 	UPROPERTY(EditAnywhere, Category = "Drone") float Altitude = 700.f;
 	UPROPERTY(EditAnywhere, Category = "Drone") float SightRange = 4500.f;
-	UPROPERTY(EditAnywhere, Category = "Drone") float MaxHealth = 110.f;
+	UPROPERTY(EditAnywhere, Category = "Drone") float MaxHealth = 90.f;
 	/** Red-eyed hunters (roaming the open country) hit harder than the cyan-eyed site sentries. */
 	UPROPERTY(EditAnywhere, Category = "Drone") bool bHunter = false;
 
@@ -39,7 +39,7 @@ public:
 	void TakeHit(float Damage, ADVSoldierCharacter* Shooter);
 	bool IsDown() const { return bDown; }
 
-	static constexpr float Radius = 48.f;
+	static constexpr float Radius = 64.f;	// the hit sphere is a little bigger than the shell: forgiving to shoot
 
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USphereComponent> Body;

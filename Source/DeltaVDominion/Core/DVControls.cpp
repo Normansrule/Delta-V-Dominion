@@ -49,6 +49,7 @@ namespace DVControlsData	// named: unity builds merge anonymous namespaces
 			{ TEXT("VehicleCamera"), TEXT("Vehicle camera"), TEXT("Vehicles"), EKeys::C },
 			{ TEXT("Flares"), TEXT("Countermeasures"), TEXT("Vehicles"), EKeys::X },
 			{ TEXT("Boost"), TEXT("Boost"), TEXT("Vehicles"), EKeys::LeftShift },
+			{ TEXT("Focus"), TEXT("Ember focus (slow time)"), TEXT("Combat"), EKeys::Y },
 		};
 		static_assert(UE_ARRAY_COUNT(Table) == int32(EDVInput::Num), "one entry per control");
 		return Table[int32(C)];

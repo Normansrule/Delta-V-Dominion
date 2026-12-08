@@ -175,7 +175,7 @@ void ADVSentryDrone::Tick(float DeltaSeconds)
 		// Circle the target at stand-off range, bobbing, and turn to face it.
 		const FVector Offset = FRotator(0.f, FMath::RadiansToDegrees(T * 0.45f + Phase), 0.f).Vector() * 1400.f;
 		Goal = Hover(Foe->GetActorLocation() + Offset) + FVector(0.f, 0.f, FMath::Sin(T * 2.f + Phase) * 60.f - 200.f);
-		Speed = bHunter ? 1100.f : 850.f;
+		Speed = bHunter ? 900.f : 650.f;
 		const FRotator Face = (Foe->GetActorLocation() - GetActorLocation()).Rotation();
 		SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.f, Face.Yaw, 0.f), DeltaSeconds, 6.f));
 		if (T >= NextShot)
@@ -272,6 +272,7 @@ void ADVSentryDrone::TakeHit(float Damage, ADVSoldierCharacter* Shooter)
 	{
 		return;
 	}
+	UE_LOG(LogTemp, Verbose, TEXT("DVDrone %s hit for %.0f by %s"), *GetName(), Damage, *GetNameSafe(Shooter));
 	Health -= Damage;
 	LastHitBy = Shooter;
 	if (Shooter && !Target.IsValid())
@@ -291,6 +292,7 @@ void ADVSentryDrone::TakeHit(float Damage, ADVSoldierCharacter* Shooter)
 		return;
 	}
 	bDown = true;
+	UE_LOG(LogTemp, Log, TEXT("DVDrone %s shot down by %s"), *GetName(), *GetNameSafe(Shooter));
 	OnRep_Down();
 	DVFx::Flash(GetWorld(), GetActorLocation(), FLinearColor(1.f, 0.5f, 0.2f), 3000.f, 900.f, 0.08f);
 	if (ADVGameState* GS = GetWorld()->GetGameState<ADVGameState>())

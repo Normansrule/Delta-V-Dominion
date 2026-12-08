@@ -11,6 +11,7 @@
 #include "Combat/DVWeaponData.h"
 #include "Core/DVPlayerController.h"
 #include "Core/DVFx.h"
+#include "Kismet/GameplayStatics.h"
 #include "Combat/DVLoadouts.h"
 #include "AIController.h"
 #include "EngineUtils.h"
@@ -816,6 +817,7 @@ void ADVSoldierCharacter::PlayWeaponMontage(UAnimMontage* Montage)
 void ADVSoldierCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickEmber(DeltaSeconds);
 
 	// Camera shake from the controller's trauma (v0.42): smooth noise, scaled by trauma squared, draining over a second.
 	if (ADVPlayerController* Shaker = IsLocallyControlled() ? Cast<ADVPlayerController>(Controller) : nullptr)
@@ -1104,6 +1106,56 @@ void ADVSoldierCharacter::ServerTakedown_Implementation(ADVSoldierCharacter* Vic
 	DVCombat::ApplyDamage(this, Victim, 99999.f, false);
 }
 
+void ADVSoldierCharacter::Input_Focus()
+{
+	// Single player only: slowing the whole world would slow everyone else's game in co-op.
+	if (!IsLocallyControlled() || GetNetMode() != NM_Standalone || bEmberFocus || IsOutOfAction() || EmberHeat > EmberFocusLimit)
+	{
+		if (IsLocallyControlled() && EmberHeat > EmberFocusLimit)
+		{
+			DVSound::UI(GetWorld(), TEXT("SW_UIClick"), 0.5f);
+		}
+		return;
+	}
+	bEmberFocus = true;
+	EmberHeat += EmberFocusCost;
+	EmberFocusEnd = FPlatformTime::Seconds() + 2.5;
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.3f);
+	CustomTimeDilation = 0.75f / 0.3f;	// the commander moves at three quarters speed through a world at a third
+	DVSound::UI(GetWorld(), TEXT("SW_Pulse"), 0.8f);
+}
+
+void ADVSoldierCharacter::EndEmberFocus()
+{
+	if (!bEmberFocus)
+	{
+		return;
+	}
+	bEmberFocus = false;
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+	CustomTimeDilation = 1.f;
+}
+
+void ADVSoldierCharacter::TickEmber(float DeltaSeconds)
+{
+	if (!IsLocallyControlled())
+	{
+		return;
+	}
+	// Real time, so slowed time doesn't slow the Ember cooling or stretch the focus.
+	const double Now = FPlatformTime::Seconds();
+	const float Real = EmberLastReal > 0.0 ? float(FMath::Min(Now - EmberLastReal, 0.25)) : 0.f;
+	EmberLastReal = Now;
+	if (bEmberFocus && (Now >= EmberFocusEnd || IsOutOfAction()))
+	{
+		EndEmberFocus();
+	}
+	if (!bEmberFocus)
+	{
+		EmberHeat = FMath::Max(0.f, EmberHeat - 9.f * Real);
+	}
+}
+
 void ADVSoldierCharacter::OnThrusterBoost()
 {
 	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, 80.f);
@@ -1330,6 +1382,10 @@ void ADVSoldierCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	Input->BindAction(OrderFlankAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_OrderFlank);
 	Input->BindAction(MeleeAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Melee);
 	Input->BindAction(GrenadeAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Grenade);
+	if (FocusAction)
+	{
+		Input->BindAction(FocusAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Focus);
+	}
 	if (PrimaryAction)
 	{
 		Input->BindAction(PrimaryAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Primary);
@@ -1509,6 +1565,7 @@ void ADVSoldierCharacter::CreateFallbackInput()
 	OrderFlankAction = MakeAction(TEXT("IA_OrderFlank"), EInputActionValueType::Boolean);
 	MeleeAction = MakeAction(TEXT("IA_Melee"), EInputActionValueType::Boolean);
 	GrenadeAction = MakeAction(TEXT("IA_Grenade"), EInputActionValueType::Boolean);
+	FocusAction = MakeAction(TEXT("IA_Focus"), EInputActionValueType::Boolean);
 	PrimaryAction = MakeAction(TEXT("IA_Primary"), EInputActionValueType::Boolean);
 	SecondaryAction = MakeAction(TEXT("IA_Secondary"), EInputActionValueType::Boolean);
 	SwapAction = MakeAction(TEXT("IA_Swap"), EInputActionValueType::Boolean);
@@ -1554,6 +1611,10 @@ void ADVSoldierCharacter::ApplyControlBindings()
 	if (GrenadeAction)
 	{
 		Ctx->MapKey(GrenadeAction, DVControls::Key(EDVInput::Grenade));
+	}
+	if (FocusAction)
+	{
+		Ctx->MapKey(FocusAction, DVControls::Key(EDVInput::Focus));
 	}
 	if (PrimaryAction)
 	{

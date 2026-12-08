@@ -35,6 +35,19 @@ is designed in but not yet tested over two machines.
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
 
+### What's new in 0.49: Ember focus, and a squad that shoots down drones
+
+- **Ember focus (single player).** Press **Y** for two and a half seconds of slowed time: the world runs at a
+  third of its speed while you move at three quarters, so you can line up shots or clear a doorway. It's the first
+  of the Ember powers from the new story. Each use heats your Ember. A new **EMBER** bar sits above the thrusters and
+  shows the heat. Past the line on the bar the Ember is too hot to focus until it cools, which takes a few
+  seconds. The edges of the screen glow warm while focus is on. Co-op leaves it off, because slowing the world
+  would slow everyone. The key can be rebound on the controls screen.
+- **Your squad fights drones too.** Squadmates now pick out any CINDER drone they can see within 42 m (if no
+  war-frame is closer), aim at it and fire. In testing, the squad shot down a sentry drone on its own.
+- **Drones tuned:** they're slower while attacking and a little easier to hit, so a few good bursts bring one
+  down. Hunter drones are still tougher.
+
 ### What's new in 0.48: CINDER drones take to the air
 
 <p align="center">

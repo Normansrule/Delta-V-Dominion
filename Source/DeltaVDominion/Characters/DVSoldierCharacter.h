@@ -99,6 +99,7 @@ public:
 	void EquipWeaponData(UDVWeaponData* Data);
 	/** Dev/captures: wear cast model Index (0-3) of this soldier's side now. */
 	void DevWearCast(int32 Index);
+	void DevFocus() { Input_Focus(); }
 	UFUNCTION(BlueprintPure, Category = "Soldier") bool IsAiming() const { return bIsAiming; }
 	UFUNCTION(BlueprintPure, Category = "Soldier") bool IsDead() const { return bIsDead; }
 	/** Down, not dead: bleeding out until a squadmate revives them (Accord soldiers only). */
@@ -119,6 +120,11 @@ public:
 	void OnThrusterBoost();
 	void OnSlideStarted();
 	float GetBoostCharges() const;
+	/** Ember (v0.49): 0..100 heat; focus is on while time is slowed. */
+	float GetEmberHeat() const { return EmberHeat; }
+	bool IsEmberFocused() const { return bEmberFocus; }
+	static constexpr float EmberFocusCost = 40.f;
+	static constexpr float EmberFocusLimit = 60.f;
 	float GetMaxBoostCharges() const;
 
 	/** The commander's customised look (replicated; applied over the team paint). */
@@ -207,6 +213,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> OrderFlankAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> MeleeAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> GrenadeAction;
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> FocusAction;
 	UPROPERTY() TObjectPtr<UInputAction> PrimaryAction;
 	UPROPERTY() TObjectPtr<UInputAction> SecondaryAction;
 	UPROPERTY() TObjectPtr<UInputAction> SwapAction;
@@ -315,6 +322,14 @@ private:
 	void Input_LeanRight() { if (bIsAiming || LeanAmount > 0.5f) { SetLean(LeanAmount > 0.5f ? 0.f : 1.f); } }	// shares E with "use": leans only while aiming
 	void Input_Melee();
 	void Input_Grenade();
+	/** Ember focus (v0.49): two seconds of slowed time for a single-player commander; the Ember heats with each use. */
+	void Input_Focus();
+	void TickEmber(float DeltaSeconds);
+	void EndEmberFocus();
+	float EmberHeat = 0.f;
+	bool bEmberFocus = false;
+	double EmberFocusEnd = 0.0;
+	double EmberLastReal = 0.0;
 	void Input_Primary() { SelectWeaponSlot(0); }
 	void Input_Secondary() { SelectWeaponSlot(1); }
 	void Input_Swap() { SelectWeaponSlot(1 - ActiveSlot); }

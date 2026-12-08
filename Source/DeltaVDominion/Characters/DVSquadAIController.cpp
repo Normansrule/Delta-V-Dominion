@@ -1,4 +1,5 @@
 #include "Characters/DVSquadAIController.h"
+#include "Core/DVSentryDrone.h"
 #include "Characters/DVSoldierCharacter.h"
 #include "Vehicles/DVVehicleKit.h"
 #include "Characters/DVCoverQuery.h"
@@ -308,6 +309,32 @@ void ADVSquadAIController::UpdateTarget()
 		}
 	}
 
+	// Drones (v0.48): the squad shoots down any CINDER drone it can see that's close enough, if no frame is nearer.
+	if (Soldier->TeamId == 1)
+	{
+		for (TActorIterator<ADVSentryDrone> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDown())
+			{
+				continue;
+			}
+			const float DistSq = FVector::DistSquared(Soldier->GetActorLocation(), It->GetActorLocation()) * (*It == Target.Get() ? 0.7f : 1.f);
+			if (DistSq > FMath::Square(4200.f) || DistSq >= BestDistSq)
+			{
+				continue;
+			}
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(DVSquadDroneSight), false, Soldier);
+			Params.AddIgnoredActor(*It);
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Soldier->GetPawnViewLocation(), It->GetActorLocation(), ECC_Visibility, Params))
+			{
+				BestDistSq = DistSq;
+				Best = *It;
+				UE_LOG(LogTemp, Verbose, TEXT("DVSquadDrone: %s targets %s"), *Soldier->GetName(), *It->GetName());
+			}
+		}
+	}
+
 	if (Best && Soldier->TeamId != 1 && !Soldier->IsAlerted())
 	{
 		UE_LOG(LogTemp, Log, TEXT("DVStealth: %s spotted %s at %.0f cm"), *Soldier->GetName(), *Best->GetName(), FVector::Dist(Soldier->GetActorLocation(), Best->GetActorLocation()));
@@ -322,7 +349,8 @@ void ADVSquadAIController::UpdateTarget()
 	else if (Target.IsValid())
 	{
 		const ADVSoldierCharacter* Old = Cast<ADVSoldierCharacter>(Target.Get());
-		if ((Old && Old->IsDead()) || Now - LastSeenTime > TargetMemory)
+		const ADVSentryDrone* OldDrone = Cast<ADVSentryDrone>(Target.Get());
+		if ((Old && Old->IsDead()) || (OldDrone && OldDrone->IsDown()) || Now - LastSeenTime > TargetMemory)
 		{
 			Target.Reset();
 			BurstRemaining = 0;
@@ -652,7 +680,7 @@ FVector ADVSquadAIController::TargetChest() const
 {
 	if (const AActor* T = Target.Get())
 	{
-		return T->GetActorLocation() + FVector(0.f, 0.f, 35.f);
+		return T->GetActorLocation() + FVector(0.f, 0.f, Cast<ADVSentryDrone>(T) ? 0.f : 35.f);
 	}
 	return LastKnownTargetLocation;
 }

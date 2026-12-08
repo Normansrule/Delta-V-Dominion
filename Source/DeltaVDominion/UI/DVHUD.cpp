@@ -1252,6 +1252,31 @@ void ADVHUD::DrawThrusters(const ADVSoldierCharacter* Soldier)
 		DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.8f), PX, Y + S(4.f), S(40.f), S(10.f));
 		DrawRect(Fill >= 1.f ? DVHudColors::Cyan : DVHudColors::Track, PX, Y + S(4.f), S(40.f) * Fill, S(10.f));
 	}
+	// Ember (v0.49): heat from focus; amber while it can be used, red past the limit.
+	if (GetNetMode() == NM_Standalone)
+	{
+		const float EY = Y - S(22.f);
+		const float Heat = Soldier->GetEmberHeat() / 100.f;
+		const bool bHot = Soldier->GetEmberHeat() > ADVSoldierCharacter::EmberFocusLimit;
+		Text(FString::Printf(TEXT("E M B E R   %s"), *DVControls::Cap(EDVInput::Focus)), X, EY, DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption * 0.8f);
+		const float BX = X + S(126.f), BW = S(132.f);
+		DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.8f), BX, EY + S(4.f), BW, S(10.f));
+		DrawRect(bHot ? DVHudColors::Hostile : DVHudColors::Accent, BX, EY + S(4.f), BW * FMath::Clamp(Heat, 0.f, 1.f), S(10.f));
+		DrawRect(DVHudColors::A(DVHudColors::Text, 0.5f), BX + BW * ADVSoldierCharacter::EmberFocusLimit / 100.f, EY + S(2.f), S(2.f), S(14.f));
+	}
+	if (Soldier->IsEmberFocused())
+	{
+		// The world through Ember: a warm wash at the edges of the screen.
+		for (int32 i = 0; i < 6; ++i)
+		{
+			const float W = S(18.f) * (i + 1);
+			const FLinearColor C(1.f, 0.42f, 0.08f, 0.05f);
+			DrawRect(C, 0.f, 0.f, W, Canvas->ClipY);
+			DrawRect(C, Canvas->ClipX - W, 0.f, W, Canvas->ClipY);
+			DrawRect(C, 0.f, 0.f, Canvas->ClipX, W * 0.6f);
+			DrawRect(C, 0.f, Canvas->ClipY - W * 0.6f, Canvas->ClipX, W * 0.6f);
+		}
+	}
 }
 
 void ADVHUD::DrawLocker()

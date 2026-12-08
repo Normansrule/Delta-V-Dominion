@@ -767,6 +767,21 @@ void ADVPlayerController::DVDroneTest(int32 Hunter, float Delay)
 	}
 }
 
+void ADVPlayerController::DVFocusTest(float Delay)
+{
+	if (Delay > 0.f)
+	{
+		FTimerHandle Handle;
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &ADVPlayerController::DVFocusTest, 0.f), Delay, false);
+		return;
+	}
+	if (ADVSoldierCharacter* S = Cast<ADVSoldierCharacter>(GetPawn()))
+	{
+		S->DevFocus();
+		UE_LOG(LogTemp, Log, TEXT("DVFocus: on=%d heat=%.0f dilation=%.2f"), S->IsEmberFocused() ? 1 : 0, S->GetEmberHeat(), GetWorldSettings()->TimeDilation);
+	}
+}
+
 void ADVPlayerController::DVWearCast(int32 Team, int32 Index)
 {
 	for (TActorIterator<ADVSoldierCharacter> It(GetWorld()); It; ++It)
