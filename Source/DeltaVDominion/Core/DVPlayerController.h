@@ -155,6 +155,9 @@ public:
 	/** Tests: "DVFocusTest [Delay]" triggers Ember focus. */
 	UFUNCTION(Exec)
 	void DVFocusTest(float Delay = 0.f);
+	/** Tests: "DVEmberTest Mode [Delay]": 0 sight, 1 jump and slam. */
+	UFUNCTION(Exec)
+	void DVEmberTest(int32 Mode, float Delay = 0.f);
 	/** Capture: "DVViewTag Tag [Distance] [Height]" frames the actors tagged Tag (e.g. a story scene). */
 	UFUNCTION(Exec)
 	void DVViewTag(const FString& Tag, float Distance = 1400.f, float Height = 500.f);

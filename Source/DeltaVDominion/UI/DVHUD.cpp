@@ -31,6 +31,7 @@
 #include "Core/DVNeonVerge.h"
 #include "Core/DVPointOfInterest.h"
 #include "Core/DVFrontierSite.h"
+#include "Core/DVSentryDrone.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
@@ -1258,11 +1259,66 @@ void ADVHUD::DrawThrusters(const ADVSoldierCharacter* Soldier)
 		const float EY = Y - S(22.f);
 		const float Heat = Soldier->GetEmberHeat() / 100.f;
 		const bool bHot = Soldier->GetEmberHeat() > ADVSoldierCharacter::EmberFocusLimit;
-		Text(FString::Printf(TEXT("E M B E R   %s"), *DVControls::Cap(EDVInput::Focus)), X, EY, DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption * 0.8f);
+		Text(FString::Printf(TEXT("E M B E R   %s %s"), *DVControls::Cap(EDVInput::Focus), *DVControls::Cap(EDVInput::Sight)), X, EY, DVHudColors::Dim, DVUI::SmallFont(), DVType::Caption * 0.8f);
 		const float BX = X + S(126.f), BW = S(132.f);
 		DrawRect(DVHudColors::A(DVHudColors::PanelStrong, 0.8f), BX, EY + S(4.f), BW, S(10.f));
 		DrawRect(bHot ? DVHudColors::Hostile : DVHudColors::Accent, BX, EY + S(4.f), BW * FMath::Clamp(Heat, 0.f, 1.f), S(10.f));
 		DrawRect(DVHudColors::A(DVHudColors::Text, 0.5f), BX + BW * ADVSoldierCharacter::EmberFocusLimit / 100.f, EY + S(2.f), S(2.f), S(14.f));
+	}
+	if (Soldier->IsEmberSight())
+	{
+		// Ember sight: every CINDER frame and drone within 60 m, marked through walls, with the thread of signal
+		// that puppets it drawn back toward the nearest relay.
+		const FVector Eye = PlayerOwner && PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetCameraLocation() : Soldier->GetActorLocation();
+		auto Mark = [&](const AActor* A, float Up, bool bDrone)
+		{
+			const float M = FVector::Dist(Eye, A->GetActorLocation()) / 100.f;
+			if (M > 60.f)
+			{
+				return;
+			}
+			const FVector P = Project(A->GetActorLocation() + FVector(0.f, 0.f, Up));
+			if (P.Z <= 0.f)
+			{
+				return;
+			}
+			const float R = FMath::Clamp(S(900.f) / FMath::Max(M, 4.f), S(10.f), S(46.f));
+			const FLinearColor C = DVHudColors::A(FLinearColor(1.f, 0.36f, 0.1f, 1.f), FMath::Clamp(1.3f - M / 60.f, 0.4f, 1.f));
+			for (const float SX : { -1.f, 1.f })
+			{
+				for (const float SY : { -1.f, 1.f })
+				{
+					DrawLine(P.X + SX * R, P.Y + SY * R, P.X + SX * R * 0.5f, P.Y + SY * R, C, 2.f);
+					DrawLine(P.X + SX * R, P.Y + SY * R, P.X + SX * R, P.Y + SY * R * 0.5f, C, 2.f);
+				}
+			}
+			// The signal thread: a faint line rising off the target.
+			DrawLine(P.X, P.Y - R, P.X + R * 0.6f, P.Y - R * 4.f, DVHudColors::A(C, 0.35f), 1.f);
+			Text(FString::Printf(TEXT("%s %dm"), bDrone ? TEXT("DRONE") : TEXT("FRAME"), FMath::RoundToInt(M)), P.X, P.Y + R + S(4.f), C, DVUI::SmallFont(), DVType::Caption * 0.75f, true);
+		};
+		for (TActorIterator<ADVSoldierCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->TeamId != Soldier->TeamId && !It->IsOutOfAction())
+			{
+				Mark(*It, 50.f, false);
+			}
+		}
+		for (TActorIterator<ADVSentryDrone> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDown())
+			{
+				Mark(*It, 0.f, true);
+			}
+		}
+		// A cold blue wash at the edges: the world seen through the Ember.
+		for (int32 i = 0; i < 5; ++i)
+		{
+			const float W = S(16.f) * (i + 1);
+			const FLinearColor C(0.1f, 0.5f, 1.f, 0.045f);
+			DrawRect(C, 0.f, 0.f, W, Canvas->ClipY);
+			DrawRect(C, Canvas->ClipX - W, 0.f, W, Canvas->ClipY);
+		}
+		Text(FString::Printf(TEXT("EMBER SIGHT  %s"), *DVControls::Cap(EDVInput::Sight)), Canvas->ClipX * 0.5f, Canvas->ClipY - S(250.f), DVHudColors::A(DVHudColors::Cyan, 0.8f), DVUI::SmallFont(), DVType::Caption, true);
 	}
 	if (Soldier->IsEmberFocused())
 	{

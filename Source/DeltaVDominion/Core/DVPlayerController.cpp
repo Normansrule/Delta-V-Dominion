@@ -767,6 +767,40 @@ void ADVPlayerController::DVDroneTest(int32 Hunter, float Delay)
 	}
 }
 
+void ADVPlayerController::DVEmberTest(int32 Mode, float Delay)
+{
+	if (Delay > 0.f)
+	{
+		FTimerHandle Handle;
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &ADVPlayerController::DVEmberTest, Mode, 0.f), Delay, false);
+		return;
+	}
+	ADVSoldierCharacter* S = Cast<ADVSoldierCharacter>(GetPawn());
+	if (!S)
+	{
+		return;
+	}
+	if (Mode == 0)
+	{
+		S->DevSight();
+		UE_LOG(LogTemp, Log, TEXT("DVEmber: sight %d"), S->IsEmberSight() ? 1 : 0);
+		return;
+	}
+	UE_LOG(LogTemp, Log, TEXT("DVEmber: before launch z=%.0f falling=%d"), S->GetActorLocation().Z, S->GetCharacterMovement()->IsFalling() ? 1 : 0);
+	// Jump high, then slam on the way down.
+	S->LaunchCharacter(FVector(0.f, 0.f, 1400.f), false, true);
+	TWeakObjectPtr<ADVSoldierCharacter> Weak(S);
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [Weak]()
+	{
+		if (Weak.IsValid())
+		{
+			Weak->DevSlam();
+			UE_LOG(LogTemp, Log, TEXT("DVEmber: slam from z=%.0f"), Weak->GetActorLocation().Z);
+		}
+	}), 0.8f, false);
+}
+
 void ADVPlayerController::DVFocusTest(float Delay)
 {
 	if (Delay > 0.f)

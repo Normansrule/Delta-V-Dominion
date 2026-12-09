@@ -35,6 +35,29 @@ is designed in but not yet tested over two machines.
   <br><sup>Four of the twenty worlds, all captured in the engine.</sup>
 </p>
 
+### What's new in 0.50: Ember Sight, Ember Slam, and solid ground
+
+<p align="center">
+  <img src="docs/media/v050/sight.jpg" width="560" alt="Ember Sight: war-frames marked through the terrain with brackets, distances and signal threads">
+  <br><sup>Ember Sight, captured in the engine.</sup>
+</p>
+
+- **Ember Sight (press 3).** For six seconds you see CINDER's signal: every war-frame and drone within 60 m is
+  bracketed through walls and terrain, with its distance and a faint thread of the signal rising off it. The edges
+  of the screen turn cold blue. Press 3 again to close it early. Using it heats your Ember, and the Ember doesn't
+  cool while Sight is open.
+- **Ember Slam.** In mid-air and more than about 4 m up (after a jump with thrusters, or off a ledge), press
+  **crouch** to crash straight down. The shockwave hits everything within 5 m for 60 to 110 damage (more from
+  higher), knocks drones out of the sky, and shakes the camera. It adds heat too, so a hot Ember can't slam.
+- **Fixed: soldiers falling through the open worlds.** In v0.47 to v0.49 the open-world terrain's collision mesh
+  came out far too coarse when the terrain was compressed, and soldiers could drop through the ground. The terrain
+  keeps its smaller size, now with collision at full detail. On some worlds (Mars) the start also sat below the
+  built ground, so every spawn, site and prop on the open worlds is now placed on the terrain as built, read off the
+  mesh itself. Checked on Mars, Kepler, Glacier, Io, Jungle, Crystal and Europa: the player starts on their feet.
+
+<p align="center"><img src="docs/media/v050/mars.jpg" width="720" alt="Mars at dusk from the landing zone: the bunker, the objective beacon, a Bulwark and a CINDER site marker"></p>
+- Both new keys can be rebound on the controls screen; the EMBER bar now shows both keys.
+
 ### What's new in 0.49: Ember focus, and a squad that shoots down drones
 
 - **Ember focus (single player).** Press **Y** for two and a half seconds of slowed time: the world runs at a

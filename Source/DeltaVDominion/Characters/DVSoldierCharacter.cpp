@@ -1125,6 +1125,69 @@ void ADVSoldierCharacter::Input_Focus()
 	DVSound::UI(GetWorld(), TEXT("SW_Pulse"), 0.8f);
 }
 
+void ADVSoldierCharacter::Input_Sight()
+{
+	if (!IsLocallyControlled() || IsOutOfAction())
+	{
+		return;
+	}
+	if (bEmberSight)
+	{
+		bEmberSight = false;	// press again to close it early
+		return;
+	}
+	if (EmberHeat > EmberFocusLimit)
+	{
+		DVSound::UI(GetWorld(), TEXT("SW_UIClick"), 0.5f);
+		return;
+	}
+	bEmberSight = true;
+	EmberSightEnd = FPlatformTime::Seconds() + 6.0;
+	EmberHeat += 10.f;
+	DVSound::UI(GetWorld(), TEXT("SW_Pulse"), 0.6f);
+}
+
+void ADVSoldierCharacter::ServerEmberSlam_Implementation()
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (bSlamming || IsOutOfAction() || !Move || !Move->IsFalling())
+	{
+		return;
+	}
+	bSlamming = true;
+	SlamFrom = GetActorLocation().Z;
+	LaunchCharacter(FVector(GetVelocity().X * 0.3f, GetVelocity().Y * 0.3f, -3200.f), true, true);
+}
+
+void ADVSoldierCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (!bSlamming)
+	{
+		return;
+	}
+	bSlamming = false;
+	if (!HasAuthority())
+	{
+		return;
+	}
+	// The higher the drop, the harder the hit: 60 to 110 damage in a 5 m ring, falling off to the edge.
+	const float Drop = FMath::Max(0.f, SlamFrom - GetActorLocation().Z);
+	const float Damage = FMath::Clamp(60.f + Drop / 20.f, 60.f, 110.f);
+	DVCombat::RadialDamage(this, GetActorLocation(), 500.f, Damage, false);
+	MulticastSlamImpact(GetActorLocation() - FVector(0.f, 0.f, 80.f));
+}
+
+void ADVSoldierCharacter::MulticastSlamImpact_Implementation(FVector_NetQuantize Where)
+{
+	DVFx::Explosion(GetWorld(), Where, 0.6f);
+	DVFx::Flash(GetWorld(), Where, FLinearColor(1.f, 0.45f, 0.1f), 6000.f, 1200.f, 0.12f);
+	if (ADVPlayerController* PC = IsLocallyControlled() ? Cast<ADVPlayerController>(Controller) : nullptr)
+	{
+		PC->AddTrauma(0.55f);
+	}
+}
+
 void ADVSoldierCharacter::EndEmberFocus()
 {
 	if (!bEmberFocus)
@@ -1150,7 +1213,11 @@ void ADVSoldierCharacter::TickEmber(float DeltaSeconds)
 	{
 		EndEmberFocus();
 	}
-	if (!bEmberFocus)
+	if (bEmberSight && (Now >= EmberSightEnd || IsOutOfAction()))
+	{
+		bEmberSight = false;
+	}
+	if (!bEmberFocus && !bEmberSight)
 	{
 		EmberHeat = FMath::Max(0.f, EmberHeat - 9.f * Real);
 	}
@@ -1386,6 +1453,10 @@ void ADVSoldierCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	{
 		Input->BindAction(FocusAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Focus);
 	}
+	if (SightAction)
+	{
+		Input->BindAction(SightAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Sight);
+	}
 	if (PrimaryAction)
 	{
 		Input->BindAction(PrimaryAction, ETriggerEvent::Started, this, &ADVSoldierCharacter::Input_Primary);
@@ -1510,6 +1581,19 @@ void ADVSoldierCharacter::Input_Crouch()
 	{
 		return;
 	}
+	if (UDVCharacterMovementComponent* Air = GetDVMovement(); Air && Air->IsFalling() && !bSlamming && EmberHeat <= EmberFocusLimit)
+	{
+		// High enough off the ground? Then crouch is an Ember slam, not a crouch.
+		FHitResult Below;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(DVSlamCheck), false, this);
+		const bool bGround = GetWorld()->LineTraceSingleByChannel(Below, GetActorLocation(), GetActorLocation() - FVector(0.f, 0.f, 380.f), ECC_Visibility, Params);
+		if (!bGround)
+		{
+			EmberHeat += 25.f;
+			ServerEmberSlam();
+			return;
+		}
+	}
 	if (UDVCharacterMovementComponent* Move = GetDVMovement(); Move && Move->IsSprinting() && Move->Velocity.Size2D() >= Move->SlideMinSpeed)
 	{
 		Move->bWantsToSlide = true;
@@ -1566,6 +1650,7 @@ void ADVSoldierCharacter::CreateFallbackInput()
 	MeleeAction = MakeAction(TEXT("IA_Melee"), EInputActionValueType::Boolean);
 	GrenadeAction = MakeAction(TEXT("IA_Grenade"), EInputActionValueType::Boolean);
 	FocusAction = MakeAction(TEXT("IA_Focus"), EInputActionValueType::Boolean);
+	SightAction = MakeAction(TEXT("IA_Sight"), EInputActionValueType::Boolean);
 	PrimaryAction = MakeAction(TEXT("IA_Primary"), EInputActionValueType::Boolean);
 	SecondaryAction = MakeAction(TEXT("IA_Secondary"), EInputActionValueType::Boolean);
 	SwapAction = MakeAction(TEXT("IA_Swap"), EInputActionValueType::Boolean);
@@ -1615,6 +1700,10 @@ void ADVSoldierCharacter::ApplyControlBindings()
 	if (FocusAction)
 	{
 		Ctx->MapKey(FocusAction, DVControls::Key(EDVInput::Focus));
+	}
+	if (SightAction)
+	{
+		Ctx->MapKey(SightAction, DVControls::Key(EDVInput::Sight));
 	}
 	if (PrimaryAction)
 	{

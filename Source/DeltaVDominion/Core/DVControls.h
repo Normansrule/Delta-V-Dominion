@@ -18,7 +18,7 @@ enum class EDVInput : uint8
 	OrderMove, OrderHold, OrderRegroup, OrderSuppress, OrderFlank,
 	Orbital, Supply, Strafe, FlyHome, Map, Buy,
 	VehicleUp, VehicleDown, VehicleMode, VehicleCamera, Flares, Boost,
-	Focus,
+	Focus, Sight,
 	Num
 };
 

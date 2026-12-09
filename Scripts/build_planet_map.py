@@ -1123,14 +1123,14 @@ def save_mesh(dm, name, nanite=True, compact=False):
     opts.set_editor_property("enable_nanite", nanite)
     if nanite and compact:
         # v0.47: terrain is smooth at metre scale, so most of its Nanite detail data can go. Trim it, store positions
-        # to 4 cm and normals to 8 bits, and keep only a coarse fallback mesh: a third of the size on disk.
+        # to 4 cm and normals to 8 bits.
         ns = unreal.MeshNaniteSettings()
         ns.set_editor_property("enabled", True)
         ns.set_editor_property("trim_relative_error", 1.0)
         ns.set_editor_property("position_precision", -2)
         ns.set_editor_property("normal_precision", 8)
-        ns.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.RELATIVE_ERROR)
-        ns.set_editor_property("fallback_relative_error", 6.0)
+        # The fallback mesh is also the collision mesh: keep it at the default detail (v0.50 fix; a coarse fallback
+        # in v0.47-0.49 let soldiers fall through the ground).
         opts.set_editor_property("nanite_settings", ns)
     opts.set_editor_property("enable_collision", True)
     mesh, outcome = gs.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(dm, path, opts)
@@ -1299,7 +1299,17 @@ def greebles(label, centre, size, yaw):
         put_cyl("Antenna", sx * 0.35, -sy * 0.3, top + 160, 5, 320, metal)
 
 
+TERRAIN_ACTOR = None
+
+
 def ground(x, y):
+    """Height of the ground at (x, y). On the open worlds (v0.50) it is read off the built terrain itself with a line
+    trace, so spawns and props sit on the mesh exactly as simplified, not on the formula it was made from."""
+    if TERRAIN_ACTOR is not None:
+        r = TERRAIN_ACTOR.static_mesh_component.line_trace_component(unreal.Vector(x, y, 80000.0), unreal.Vector(x, y, -80000.0), True, False, False)
+        # (hit location, hit normal, bone, hit result, hit?)
+        if r and r[-1]:
+            return r[0].z
     return terrain_height(x, y)
 
 
@@ -2970,7 +2980,11 @@ def build():
     verge = "verge" in B["extras"]
 
     # --- Terrain and rocks --------------------------------------------------------------
-    place(terrain, "MoonTerrain", (0, 0, 0), material=terrain_mat, folder="Terrain")
+    global TERRAIN_ACTOR
+    TERRAIN_ACTOR = None
+    moon = place(terrain, "MoonTerrain", (0, 0, 0), material=terrain_mat, folder="Terrain")
+    if frontier():
+        TERRAIN_ACTOR = moon
     if "harbour" not in B["extras"] and not verge and "ocean" not in B["extras"]:
         # Plains out to the horizon around the 600 m terrain tile, so the land doesn't end when a Raven climbs.
         edge, far, top = (FRONTIER_R + 7500.0) if frontier() else 29500.0, 1500000.0, 400.0

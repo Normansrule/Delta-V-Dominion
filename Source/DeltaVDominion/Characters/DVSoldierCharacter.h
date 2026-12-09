@@ -100,6 +100,8 @@ public:
 	/** Dev/captures: wear cast model Index (0-3) of this soldier's side now. */
 	void DevWearCast(int32 Index);
 	void DevFocus() { Input_Focus(); }
+	void DevSight() { Input_Sight(); }
+	void DevSlam() { ServerEmberSlam(); }
 	UFUNCTION(BlueprintPure, Category = "Soldier") bool IsAiming() const { return bIsAiming; }
 	UFUNCTION(BlueprintPure, Category = "Soldier") bool IsDead() const { return bIsDead; }
 	/** Down, not dead: bleeding out until a squadmate revives them (Accord soldiers only). */
@@ -123,6 +125,8 @@ public:
 	/** Ember (v0.49): 0..100 heat; focus is on while time is slowed. */
 	float GetEmberHeat() const { return EmberHeat; }
 	bool IsEmberFocused() const { return bEmberFocus; }
+	bool IsEmberSight() const { return bEmberSight; }
+	virtual void Landed(const FHitResult& Hit) override;
 	static constexpr float EmberFocusCost = 40.f;
 	static constexpr float EmberFocusLimit = 60.f;
 	float GetMaxBoostCharges() const;
@@ -214,6 +218,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> MeleeAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> GrenadeAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> FocusAction;
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction> SightAction;
 	UPROPERTY() TObjectPtr<UInputAction> PrimaryAction;
 	UPROPERTY() TObjectPtr<UInputAction> SecondaryAction;
 	UPROPERTY() TObjectPtr<UInputAction> SwapAction;
@@ -324,6 +329,15 @@ private:
 	void Input_Grenade();
 	/** Ember focus (v0.49): two seconds of slowed time for a single-player commander; the Ember heats with each use. */
 	void Input_Focus();
+	/** Ember sight (v0.50): six seconds of seeing CINDER's signal, every frame and drone marked through walls. */
+	void Input_Sight();
+	bool bEmberSight = false;
+	double EmberSightEnd = 0.0;
+	/** Ember slam (v0.50): crouch in mid-air, high enough, to crash down with a shockwave. */
+	UFUNCTION(Server, Reliable) void ServerEmberSlam();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastSlamImpact(FVector_NetQuantize Where);
+	bool bSlamming = false;
+	float SlamFrom = 0.f;
 	void TickEmber(float DeltaSeconds);
 	void EndEmberFocus();
 	float EmberHeat = 0.f;
